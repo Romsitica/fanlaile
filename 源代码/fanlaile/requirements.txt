@@ -1,0 +1,5 @@
+Django==5.2.19
+gunicorn==23.0.0
+Pillow>=11.0
+# 阿里云「号码认证服务 · 短信认证」SDK（SMS_MODE=aliyun 时需要）
+alibabacloud_dypnsapi20170525>=2.0.0
