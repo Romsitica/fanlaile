@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { homeFor, useAuth } from '../auth';
-import { END_MAP, ENDS, ROLE_LABEL } from '../ends';
-import { Field, useToast } from '../ui';
+import { useAuth } from '../auth';
+import { END_MAP } from '../ends';
+import { Brand, Field, useToast } from '../ui';
 
 export default function Login({ mode = 'user' }) {
   const nav = useNavigate();
@@ -30,7 +30,7 @@ export default function Login({ mode = 'user' }) {
       const signed = await login(phone.trim(), password);
       if (signed.role !== meta.role) {
         await logout();
-        toast(`该账号属于${ROLE_LABEL[signed.role] || signed.role}，请从对应子区登录`, 'error');
+        toast(`该账号不属于${meta.label}，请使用本端账号登录`, 'error');
         return;
       }
       toast('欢迎回来，' + (signed.nickname || signed.phone), 'ok');
@@ -46,6 +46,9 @@ export default function Login({ mode = 'user' }) {
 
   return (
     <div className={'fl-page fl-page-narrow fl-login fl-login-' + meta.key}>
+      <div className="fl-auth-brand">
+        <Brand to="/" />
+      </div>
       <div className={'fl-hero fl-hero-' + meta.key}>
         <span className="fl-badge">饭来了 · {meta.label}</span>
         <h1>{meta.label}登录</h1>
@@ -55,16 +58,19 @@ export default function Login({ mode = 'user' }) {
       {wrongEnd ? (
         <div className="fl-card">
           <div className="fl-list-head">
-            <b>当前已登录其他端账号</b>
-            <span className="fl-tag fl-tag-muted">{ROLE_LABEL[user.role] || user.roleText}</span>
+            <b>当前登录账号不属于{meta.label}</b>
+            <span className="fl-tag fl-tag-muted">请重新登录</span>
           </div>
           <p className="fl-meta">
-            {user.nickname} · {user.phone}，无法进入{meta.label}。可直接进入对应端，或退出后重新登录。
+            {user.nickname} · {user.phone}，请退出当前账号后使用{meta.label}账号登录。
           </p>
           <div className="fl-actions" style={{ marginTop: 10 }}>
-            <a className="fl-btn fl-btn-primary fl-btn-sm" href={homeFor(user)}>
-              进入我的端
-            </a>
+            <button type="button" className="fl-btn fl-btn-primary fl-btn-sm" onClick={() => logout()}>
+              退出当前账号
+            </button>
+            <Link className="fl-btn fl-btn-ghost fl-btn-sm" to="/">
+              返回{meta.label}首页
+            </Link>
           </div>
         </div>
       ) : null}
@@ -114,16 +120,6 @@ export default function Login({ mode = 'user' }) {
         ) : (
           <p className="fl-muted">管理员账号由平台统一分配。</p>
         )}
-        <p className="fl-muted" style={{ marginTop: 10 }}>
-          其他端入口：
-        </p>
-        <div className="fl-links">
-          {ENDS.filter((end) => end.key !== meta.key).map((end) => (
-            <a key={end.key} href={end.base}>
-              {end.label}
-            </a>
-          ))}
-        </div>
       </div>
     </div>
   );

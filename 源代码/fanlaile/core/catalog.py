@@ -1,6 +1,6 @@
 """菜品/分类/优惠活动（商家管理）与食客浏览店铺/菜单的公开接口。"""
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Count, Q
 
 from .auth import ApiError, api, body, need_str, ok, to_int
 from .models import Dish, DishCategory, Promotion, Restaurant
@@ -355,12 +355,17 @@ def shop_list(request):
         qs = qs.filter(
             Q(name__icontains=keyword) | Q(description__icontains=keyword) | Q(category__icontains=keyword)
         )
-    all_cats = (
+    # 分类去重：清除默认排序后再分组计数，避免 ordering 字段进入 DISTINCT 导致「中式快餐」等重复出现
+    cat_rows = (
         Restaurant.objects.filter(status=Restaurant.STATUS_APPROVED)
-        .values_list("category", flat=True)
-        .distinct()
+        .exclude(category="")
+        .order_by()
+        .values("category")
+        .annotate(shop_count=Count("id"))
+        .order_by("-shop_count", "category")
     )
-    return ok(shops=[r.to_dict() for r in qs[:100]], categories=list(all_cats))
+    all_cats = list(dict.fromkeys(row["category"] for row in cat_rows))
+    return ok(shops=[r.to_dict() for r in qs[:100]], categories=all_cats)
 
 
 @api(methods=("GET",))

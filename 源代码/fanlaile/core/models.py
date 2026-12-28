@@ -772,6 +772,10 @@ class Review(models.Model):
     restaurant_rating = models.IntegerField("商家评分", default=5)
     rider_rating = models.IntegerField("骑手评分", null=True, blank=True)
     content = models.CharField("评价内容", max_length=500, blank=True, default="")
+    images = models.JSONField("评价图片", default=list, blank=True)
+    anonymous = models.BooleanField("匿名评价", default=False)
+    merchant_reply = models.CharField("商家回复", max_length=300, blank=True, default="")
+    replied_at = models.DateTimeField("回复时间", null=True, blank=True)
     sentiment = models.CharField("情感倾向", max_length=16, blank=True, default="neutral")
     sentiment_score = models.FloatField("情感得分", default=0)
     aspects = models.JSONField("方面分析", default=list, blank=True)
@@ -786,23 +790,34 @@ class Review(models.Model):
         verbose_name_plural = "评价"
 
     def to_dict(self):
+        display_name = self.user.real_name or self.user.nickname or self.user.phone
+        dishes = []
+        if self.order_id:
+            for item in self.order.items.all():
+                if item.dish_name and item.dish_name not in dishes:
+                    dishes.append(item.dish_name)
         return {
             "id": self.id,
             "orderId": self.order_id,
             "restaurantId": self.restaurant_id,
             "restaurantName": self.restaurant.name if self.restaurant else "",
             "userId": self.user_id,
-            "userName": self.user.real_name or self.user.nickname or self.user.phone,
+            "userName": "匿名用户" if self.anonymous else display_name,
+            "anonymous": bool(self.anonymous),
+            "dishes": dishes[:8],
             "riderId": self.rider_id,
             "riderName": self.rider.real_name if self.rider else "",
             "restaurantRating": self.restaurant_rating,
             "riderRating": self.rider_rating,
             "content": self.content,
+            "images": self.images or [],
             "sentiment": self.sentiment,
             "sentimentText": self.SENTIMENT_TEXT.get(self.sentiment, self.sentiment),
             "sentimentScore": round(self.sentiment_score or 0, 2),
             "aspects": self.aspects or [],
             "keywords": self.keywords or {},
+            "merchantReply": self.merchant_reply or "",
+            "repliedAt": self.replied_at.strftime("%Y-%m-%d %H:%M:%S") if self.replied_at else "",
             "createdAt": self.created_at.strftime("%Y-%m-%d %H:%M:%S") if self.created_at else "",
             "updatedAt": self.updated_at.strftime("%Y-%m-%d %H:%M:%S") if self.updated_at else "",
         }

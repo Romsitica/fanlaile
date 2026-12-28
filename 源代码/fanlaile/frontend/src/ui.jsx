@@ -1,7 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { Navigate } from 'react-router-dom';
+import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { api } from './api';
 import { homeFor, useAuth } from './auth';
+import { END_MAP } from './ends';
+import { Icon } from './icons';
 
 /* ---------------------------------------------------------------- Toast */
 const ToastContext = createContext(() => {});
@@ -137,6 +139,176 @@ export function SmsButton({ phone, purpose, toast }) {
     <button type="button" className="fl-btn fl-btn-ghost fl-btn-sm" onClick={send} disabled={sending || left > 0}>
       {left > 0 ? left + 's' : sending ? '发送中…' : '获取验证码'}
     </button>
+  );
+}
+
+/* ---------------------------------------------------------------- 品牌与四端顶栏 */
+export function Brand({ to = '/' }) {
+  return (
+    <Link className="fl-brand" to={to} aria-label="饭来了">
+      <svg viewBox="0 0 52 50" width="40" aria-hidden="true">
+        <rect x="1" y="1" width="49" height="48" rx="15" fill="#ff591d" />
+        <g fill="white">
+          <path d="M9 25h34q-1 12-13 14v2H20v-2Q10 36 9 25Z" />
+          <path d="M11 22q1-7 7-8 4-7 11-3 5-2 8 4 4 1 5 7Z" />
+        </g>
+        <path d="M20 29q5 6 11 0" stroke="#ff591d" fill="none" strokeWidth="2.5" strokeLinecap="round" />
+        <path d="M33 20 46 9M28 19l12-13" stroke="#2d2421" strokeWidth="2.6" strokeLinecap="round" />
+      </svg>
+      <strong>饭来了</strong>
+    </Link>
+  );
+}
+
+export function AppTop({ role, children, right }) {
+  return (
+    <header className="fl-apptop">
+      <div className="fl-apptop-inner">
+        <Brand to="/" />
+        {role ? <span className="fl-apptop-role">{role}</span> : null}
+        {children ? <nav className="fl-apptop-nav">{children}</nav> : null}
+        <div className="fl-apptop-right">{right}</div>
+      </div>
+    </header>
+  );
+}
+
+/* 用户端统一顶栏：品牌 + 首页/我的订单 + 账号区 */
+export function UserTop({ active = '' }) {
+  const nav = useNavigate();
+  const { user, ready, logout } = useAuth();
+
+  const doLogout = async () => {
+    await logout();
+    nav('/login', { replace: true });
+  };
+
+  return (
+    <AppTop
+      role="用户端"
+      right={
+        ready && user ? (
+          <>
+            {user.role === 'customer' ? (
+              <span className="fl-user-chip">
+                <span className="fl-avatar">{(user.nickname || user.phone || '客').slice(0, 1)}</span>
+                {user.nickname}
+              </span>
+            ) : (
+              <button
+                type="button"
+                className="fl-btn fl-btn-primary fl-btn-sm"
+                onClick={() => {
+                  window.location.href = homeFor(user);
+                }}
+              >
+                进入工作台
+              </button>
+            )}
+            <button type="button" className="fl-btn fl-btn-ghost fl-btn-sm" onClick={doLogout}>
+              退出
+            </button>
+          </>
+        ) : (
+          <>
+            <Link className="fl-btn fl-btn-ghost fl-btn-sm" to="/login">
+              登录
+            </Link>
+            <Link className="fl-btn fl-btn-primary fl-btn-sm" to="/register">
+              注册
+            </Link>
+          </>
+        )
+      }
+    >
+      <Link className={'fl-toplink' + (active === 'home' ? ' is-active' : '')} to="/">
+        <Icon name="home" size={17} />
+        首页
+      </Link>
+      <Link className={'fl-toplink' + (active === 'orders' ? ' is-active' : '')} to="/orders">
+        <Icon name="clipboard" size={17} />
+        我的订单
+      </Link>
+    </AppTop>
+  );
+}
+
+/* ---------------------------------------------------------------- 端首页（未登录也可先浏览，使用功能时再检测登录） */
+const LANDING_TITLES = {
+  merchant: '轻松经营你的外卖门店',
+  rider: '接单配送，路线清晰',
+  admin: '平台运营与管理中心',
+};
+
+export function EndLanding({ endKey, features = [] }) {
+  const nav = useNavigate();
+  const meta = END_MAP[endKey];
+  if (!meta) return null;
+
+  return (
+    <div className={'fl-shell fl-landing fl-landing-' + meta.key}>
+      <AppTop
+        role={meta.label}
+        right={
+          <>
+            {meta.register ? (
+              <Link className="fl-btn fl-btn-ghost fl-btn-sm" to={meta.register}>
+                {meta.registerLabel}
+              </Link>
+            ) : null}
+            <Link className="fl-btn fl-btn-primary fl-btn-sm" to="/login">
+              登录{meta.label}
+            </Link>
+          </>
+        }
+      />
+      <div className="fl-page fl-landing-page">
+        <section className={'fl-hero fl-hero-' + meta.key + ' fl-landing-hero'}>
+          <span className="fl-badge">饭来了 · {meta.label}</span>
+          <h1>{LANDING_TITLES[meta.key] || meta.label}</h1>
+          <p>{meta.desc}</p>
+          <div className="fl-actions fl-landing-actions">
+            <Link className="fl-btn fl-btn-lg fl-landing-primary" to="/login">
+              登录{meta.label}
+            </Link>
+            {meta.register ? (
+              <Link className="fl-btn fl-btn-lg fl-landing-ghost" to={meta.register}>
+                {meta.registerLabel}
+              </Link>
+            ) : null}
+          </div>
+          <p className="fl-landing-tip">可先浏览了解各项功能，点击任意功能时再校验登录。</p>
+        </section>
+
+        {features.length ? (
+          <section className="fl-landing-section">
+            <div className="fl-list-title">
+              <h2>
+                工作台功能 <em>共 {features.length} 项</em>
+              </h2>
+            </div>
+            <div className="fl-landing-grid">
+              {features.map((f) => (
+                <button key={f.title} type="button" className="fl-landing-card" onClick={() => nav('/login')}>
+                  <span className="fl-landing-icon">
+                    <Icon name={f.icon} size={22} />
+                  </span>
+                  <b>{f.title}</b>
+                  <p>{f.desc}</p>
+                  <em>
+                    使用需登录 <Icon name="chevronRight" size={13} />
+                  </em>
+                </button>
+              ))}
+            </div>
+          </section>
+        ) : null}
+
+        <footer className="fl-footer">
+          <span>饭来了 · {meta.label}</span>
+        </footer>
+      </div>
+    </div>
   );
 }
 

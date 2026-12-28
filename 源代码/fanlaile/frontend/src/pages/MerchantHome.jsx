@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api, uploadFile } from '../api';
-import { useAuth } from '../auth';
-import { useToast, BarTrend } from '../ui';
+import { homeFor, useAuth } from '../auth';
+import { Icon } from '../icons';
+import { AppTop, EndLanding, useToast, BarTrend } from '../ui';
 import { centsToYuan, fmtMoney, yuanToCents } from '../utils';
 
 const SHOP_CATEGORIES = ['中式快餐', '盖浇饭', '面食粉面', '炸鸡汉堡', '饮品甜品', '烧烤夜宵', '轻食沙拉'];
@@ -969,6 +970,9 @@ function ReviewsPanel({ toast }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [tick, setTick] = useState(0);
+  const [replyId, setReplyId] = useState(0);
+  const [replyText, setReplyText] = useState('');
+  const [replyBusy, setReplyBusy] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -987,6 +991,31 @@ function ReviewsPanel({ toast }) {
     };
   }, [tick, toast]);
 
+  const startReply = (review) => {
+    setReplyId(review.id);
+    setReplyText(review.merchantReply || '');
+  };
+
+  const saveReply = async (review) => {
+    if (replyBusy) return;
+    setReplyBusy(true);
+    try {
+      const res = await api.post('/merchant/reviews/' + review.id + '/reply', { reply: replyText.trim() });
+      setData((prev) =>
+        prev
+          ? { ...prev, reviews: prev.reviews.map((item) => (item.id === review.id ? res.review : item)) }
+          : prev,
+      );
+      setReplyId(0);
+      setReplyText('');
+      toast(replyText.trim() ? '回复已发布' : '回复已清除', 'ok');
+    } catch (e) {
+      toast(e.message, 'error');
+    } finally {
+      setReplyBusy(false);
+    }
+  };
+
   if (loading || !data) {
     return (
       <section className="fl-panel">
@@ -996,13 +1025,14 @@ function ReviewsPanel({ toast }) {
   }
   const rep = data.reputation || {};
   const list = data.reviews || [];
+  const positiveCount = rep.positiveCount != null ? rep.positiveCount : rep.reviewCount - rep.negativeCount - rep.neutralCount;
 
   return (
     <section className="fl-panel">
       <div className="fl-panel-head">
         <h2 className="fl-panel-title">评价分析（AI 情感挖掘）</h2>
         <button type="button" className="fl-btn fl-btn-ghost fl-btn-sm" onClick={() => setTick((t) => t + 1)}>
-          刷新
+          <Icon name="refresh" size={15} /> 刷新
         </button>
       </div>
       {!rep.reviewCount ? (
@@ -1015,10 +1045,24 @@ function ReviewsPanel({ toast }) {
               <span className="fl-tag fl-tag-approved">好评率 {rep.positiveRate}%</span>
             </div>
             <p className="fl-meta">
-              商家均分 {rep.avgDishRating} · 骑手均分 {rep.avgRiderRating || '—'} · 好评{' '}
-              {rep.reviewCount - rep.negativeCount - rep.neutralCount} / 中评 {rep.neutralCount} / 差评{' '}
-              {rep.negativeCount}
+              商家均分 {rep.avgDishRating} · 骑手均分 {rep.avgRiderRating || '—'} · 好评 {positiveCount} / 中评{' '}
+              {rep.neutralCount} / 差评 {rep.negativeCount}
             </p>
+            {rep.distribution && rep.distribution.length ? (
+              <div className="fl-rev-dist" style={{ margin: '10px 0' }}>
+                {rep.distribution.map((row) => (
+                  <div key={row.stars} className="fl-rev-dist-row">
+                    <span>{row.stars} 星</span>
+                    <div className="fl-rev-dist-bar">
+                      <i style={{ width: `${row.percent}%` }} />
+                    </div>
+                    <em>
+                      {row.percent}%（{row.count}）
+                    </em>
+                  </div>
+                ))}
+              </div>
+            ) : null}
             <div className="fl-aspect-list">
               {(rep.aspects || []).map((a) => (
                 <span
@@ -1040,7 +1084,10 @@ function ReviewsPanel({ toast }) {
           {list.map((review) => (
             <div key={review.id} className="fl-list-card">
               <div className="fl-list-head">
-                <b>{review.userName}</b>
+                <b>
+                  {review.userName}
+                  {review.anonymous ? <span className="fl-tag fl-tag-muted" style={{ marginLeft: 6 }}>匿名</span> : null}
+                </b>
                 <span
                   className={
                     'fl-tag ' +
@@ -1058,7 +1105,26 @@ function ReviewsPanel({ toast }) {
                 商家 {review.restaurantRating} 星
                 {review.riderRating ? ` · 骑手 ${review.riderRating} 星` : ''} · {review.createdAt}
               </p>
+              {review.dishes && review.dishes.length ? (
+                <p className="fl-meta">消费：{review.dishes.join('、')}</p>
+              ) : null}
               {review.content ? <p className="fl-meta">「{review.content}」</p> : null}
+              {review.images && review.images.length ? (
+                <div className="fl-rev-imgs">
+                  {review.images.map((url, idx) => (
+                    <a
+                      key={url + idx}
+                      className="fl-rev-img"
+                      href={url}
+                      target="_blank"
+                      rel="noreferrer"
+                      aria-label="查看评价图片"
+                    >
+                      <img src={url} alt={`评价图片${idx + 1}`} loading="lazy" />
+                    </a>
+                  ))}
+                </div>
+              ) : null}
               {review.aspects && review.aspects.length ? (
                 <p className="fl-meta">
                   方面命中：
@@ -1073,6 +1139,56 @@ function ReviewsPanel({ toast }) {
               {review.keywords && review.keywords.positive && review.keywords.positive.length ? (
                 <p className="fl-meta">好评词：{review.keywords.positive.join('、')}</p>
               ) : null}
+
+              {review.merchantReply && replyId !== review.id ? (
+                <div className="fl-rev-reply">
+                  <b>商家回复</b>
+                  <p>{review.merchantReply}</p>
+                  {review.repliedAt ? <em>{review.repliedAt.slice(0, 16)}</em> : null}
+                </div>
+              ) : null}
+
+              {replyId === review.id ? (
+                <div className="fl-reply-editor">
+                  <textarea
+                    className="fl-input fl-textarea"
+                    rows={3}
+                    maxLength={300}
+                    value={replyText}
+                    onChange={(e) => setReplyText(e.target.value)}
+                    placeholder="回复食客的评价，例如：感谢你的反馈，我们会继续改进～"
+                  />
+                  <div className="fl-actions" style={{ marginTop: 8 }}>
+                    <button
+                      type="button"
+                      className="fl-btn fl-btn-primary fl-btn-sm"
+                      disabled={replyBusy}
+                      onClick={() => saveReply(review)}
+                    >
+                      {replyBusy ? '保存中…' : '发布回复'}
+                    </button>
+                    <button
+                      type="button"
+                      className="fl-btn fl-btn-ghost fl-btn-sm"
+                      onClick={() => {
+                        setReplyId(0);
+                        setReplyText('');
+                      }}
+                    >
+                      取消
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  className="fl-btn fl-btn-ghost fl-btn-sm"
+                  style={{ marginTop: 10 }}
+                  onClick={() => startReply(review)}
+                >
+                  <Icon name="message" size={14} /> {review.merchantReply ? '修改回复' : '回复评价'}
+                </button>
+              )}
             </div>
           ))}
         </>
@@ -1555,21 +1671,39 @@ function PaymentPanel({ toast }) {
 
 /* ================================================================ 工作台外壳 */
 const TABS = [
-  ['orders', '订单管理'],
-  ['stats', '经营统计'],
-  ['forecast', '智能备货'],
-  ['dishes', '菜品管理'],
-  ['categories', '分类管理'],
-  ['promos', '优惠活动'],
-  ['reviews', '评价分析'],
-  ['payment', '收款码'],
-  ['info', '门店信息'],
+  ['orders', '订单管理', 'clipboard'],
+  ['stats', '经营统计', 'chart'],
+  ['forecast', '智能备货', 'package'],
+  ['dishes', '菜品管理', 'utensils'],
+  ['categories', '分类管理', 'layers'],
+  ['promos', '优惠活动', 'ticket'],
+  ['reviews', '评价分析', 'message'],
+  ['payment', '收款码', 'qr'],
+  ['info', '门店信息', 'store'],
+];
+
+const MENU_GROUPS = [
+  { label: '经营中心', keys: ['orders', 'stats', 'forecast'] },
+  { label: '商品与营销', keys: ['dishes', 'categories', 'promos', 'reviews'] },
+  { label: '门店设置', keys: ['payment', 'info'] },
+];
+
+const MERCHANT_FEATURES = [
+  { icon: 'clipboard', title: '订单管理', desc: '接单、备餐、出餐与订单状态跟进' },
+  { icon: 'chart', title: '经营统计', desc: '销售额趋势、客单价与热销菜品排行' },
+  { icon: 'package', title: '智能备货', desc: 'AI 预测未来 7 天销量并给出备货建议' },
+  { icon: 'utensils', title: '菜品管理', desc: '菜品上下架、价格、库存与图片维护' },
+  { icon: 'layers', title: '分类管理', desc: '维护菜单分类与展示顺序' },
+  { icon: 'ticket', title: '优惠活动', desc: '满减、折扣、新客立减配置' },
+  { icon: 'message', title: '评价分析', desc: 'AI 情感分析与口碑摘要' },
+  { icon: 'qr', title: '收款码', desc: '上传本店微信 / 支付宝收款码' },
+  { icon: 'store', title: '门店信息', desc: '门店名称、地址、营业时间与简介' },
 ];
 
 export default function MerchantHome() {
   const nav = useNavigate();
   const toast = useToast();
-  const { user, restaurant, refresh, logout } = useAuth();
+  const { user, ready, restaurant, refresh, logout } = useAuth();
   const [tab, setTab] = useState('orders');
 
   useEffect(() => {
@@ -1580,6 +1714,17 @@ export default function MerchantHome() {
     await logout();
     nav('/login', { replace: true });
   };
+
+  if (!ready) {
+    return <div className="fl-loading">正在加载…</div>;
+  }
+  if (!user) {
+    return <EndLanding endKey="merchant" features={MERCHANT_FEATURES} />;
+  }
+  if (user.role !== 'merchant') {
+    window.location.replace(homeFor(user));
+    return <div className="fl-loading">正在前往对应端…</div>;
+  }
 
   if (!restaurant) {
     return (
@@ -1636,40 +1781,89 @@ export default function MerchantHome() {
     );
   }
 
+  const currentTab = TABS.find(([key]) => key === tab) || TABS[0];
+
   return (
-    <div className="fl-page fl-page-wide">
-      <div className="fl-workbench-head">
-        <div>
-          <h1>{restaurant.name}</h1>
-          <p className="fl-muted">
-            {restaurant.category} · {restaurant.address} · 已认证
-          </p>
-        </div>
-        <button type="button" className="fl-btn fl-btn-ghost fl-btn-sm" onClick={doLogout}>
-          退出登录
-        </button>
+    <div className="fl-shell">
+      <AppTop
+        role="商户工作台"
+        right={
+          <>
+            <span className="fl-shop-pill">
+              <Icon name="store" size={16} />
+              {restaurant.name}
+            </span>
+            <span className="fl-user-chip">
+              <span className="fl-avatar">{(user.realName || user.nickname || '商').slice(0, 1)}</span>
+              {user.nickname}
+            </span>
+            <button type="button" className="fl-btn fl-btn-ghost fl-btn-sm" onClick={doLogout}>
+              退出登录
+            </button>
+          </>
+        }
+      />
+      <div className="fl-layout">
+        <aside className="fl-side">
+          {MENU_GROUPS.map((group) => (
+            <div key={group.label} className="fl-side-group">
+              <small>{group.label}</small>
+              {group.keys.map((key) => {
+                const item = TABS.find(([k]) => k === key);
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    className={'fl-side-btn' + (tab === key ? ' is-active' : '')}
+                    onClick={() => setTab(key)}
+                  >
+                    <Icon name={item[2]} size={19} />
+                    <span>{item[1]}</span>
+                  </button>
+                );
+              })}
+            </div>
+          ))}
+        </aside>
+        <main className="fl-workspace">
+          <div className="fl-ws-head">
+            <h2>{currentTab[1]}</h2>
+            <div className="fl-ws-tools">
+              <span className="fl-tag fl-tag-approved">
+                <i className="fl-dot-live" />
+                营业中
+              </span>
+              <button type="button" className="fl-btn fl-btn-ghost fl-btn-sm" onClick={() => refresh()}>
+                <Icon name="refresh" size={15} /> 刷新
+              </button>
+            </div>
+          </div>
+          <div className="fl-ws-body">
+            {tab === 'orders' ? <OrdersPanel toast={toast} /> : null}
+            {tab === 'stats' ? <StatsPanel toast={toast} /> : null}
+            {tab === 'forecast' ? <ForecastPanel toast={toast} /> : null}
+            {tab === 'dishes' ? <DishesPanel toast={toast} /> : null}
+            {tab === 'categories' ? <CategoriesPanel toast={toast} /> : null}
+            {tab === 'promos' ? <PromosPanel toast={toast} /> : null}
+            {tab === 'reviews' ? <ReviewsPanel toast={toast} /> : null}
+            {tab === 'payment' ? <PaymentPanel toast={toast} /> : null}
+            {tab === 'info' ? <InfoPanel restaurant={restaurant} toast={toast} /> : null}
+          </div>
+        </main>
       </div>
-      <div className="fl-tabs">
-        {TABS.map(([key, label]) => (
+      <nav className="fl-mobilenav">
+        {TABS.map(([key, label, icon]) => (
           <button
             key={key}
             type="button"
-            className={'fl-chip' + (tab === key ? ' is-active' : '')}
+            className={tab === key ? 'is-active' : ''}
             onClick={() => setTab(key)}
           >
-            {label}
+            <Icon name={icon} size={21} />
+            <span>{label}</span>
           </button>
         ))}
-      </div>
-      {tab === 'orders' ? <OrdersPanel toast={toast} /> : null}
-      {tab === 'stats' ? <StatsPanel toast={toast} /> : null}
-      {tab === 'forecast' ? <ForecastPanel toast={toast} /> : null}
-      {tab === 'dishes' ? <DishesPanel toast={toast} /> : null}
-      {tab === 'categories' ? <CategoriesPanel toast={toast} /> : null}
-      {tab === 'promos' ? <PromosPanel toast={toast} /> : null}
-      {tab === 'reviews' ? <ReviewsPanel toast={toast} /> : null}
-      {tab === 'payment' ? <PaymentPanel toast={toast} /> : null}
-      {tab === 'info' ? <InfoPanel restaurant={restaurant} toast={toast} /> : null}
+      </nav>
     </div>
   );
 }

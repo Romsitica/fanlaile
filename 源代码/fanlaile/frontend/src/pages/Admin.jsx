@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api, uploadFile } from '../api';
-import { useAuth } from '../auth';
-import { useToast, BarTrend } from '../ui';
+import { homeFor, useAuth } from '../auth';
+import { Icon } from '../icons';
+import { AppTop, EndLanding, useToast, BarTrend } from '../ui';
 import { centsToYuan, fmtMoney, yuanToCents } from '../utils';
 
 const ROLE_OPTIONS = [
@@ -1309,21 +1310,39 @@ function StatsPanel({ toast }) {
 
 /* ---------------------------------------------------------------- 后台外壳 */
 const TABS = [
-  ['stats', '数据统计'],
-  ['users', '账号管理'],
-  ['merchants', '饭店审核'],
-  ['riders', '骑手审核'],
-  ['orders', '订单管理'],
-  ['payments', '收款确认'],
-  ['aftersales', '退款与异常'],
-  ['delivery', '收款与配送'],
-  ['settings', '平台设置'],
+  ['stats', '数据统计', 'chart'],
+  ['orders', '订单管理', 'clipboard'],
+  ['payments', '收款确认', 'wallet'],
+  ['aftersales', '退款与异常', 'alert'],
+  ['users', '账号管理', 'users'],
+  ['merchants', '饭店审核', 'store'],
+  ['riders', '骑手审核', 'bike'],
+  ['delivery', '收款与配送', 'truck'],
+  ['settings', '平台设置', 'settings'],
+];
+
+const MENU_GROUPS = [
+  { label: '运营中心', keys: ['stats', 'orders', 'payments', 'aftersales'] },
+  { label: '用户与审核', keys: ['users', 'merchants', 'riders'] },
+  { label: '平台配置', keys: ['delivery', 'settings'] },
+];
+
+const ADMIN_FEATURES = [
+  { icon: 'chart', title: '数据统计', desc: '平台销售额、抽成收入、趋势与商家排行' },
+  { icon: 'clipboard', title: '订单管理', desc: '全平台订单查询、AI 派单改派与结算' },
+  { icon: 'wallet', title: '收款确认', desc: '核对支付凭证，确认到账或驳回' },
+  { icon: 'alert', title: '退款与异常', desc: '退款审核与异常订单处理' },
+  { icon: 'users', title: '账号管理', desc: '账号查询、启停与状态管理' },
+  { icon: 'store', title: '饭店审核', desc: '饭店入驻审核、驳回与停用' },
+  { icon: 'bike', title: '骑手审核', desc: '骑手申请审核、驳回与停用' },
+  { icon: 'truck', title: '收款与配送', desc: '平台收款码与配送费规则设置' },
+  { icon: 'settings', title: '平台设置', desc: '平台抽成比例与客服电话配置' },
 ];
 
 export default function Admin() {
   const nav = useNavigate();
   const toast = useToast();
-  const { user, logout } = useAuth();
+  const { user, ready, logout } = useAuth();
   const [tab, setTab] = useState('stats');
 
   const doLogout = async () => {
@@ -1331,38 +1350,96 @@ export default function Admin() {
     nav('/login', { replace: true });
   };
 
+  if (!ready) {
+    return <div className="fl-loading">正在加载…</div>;
+  }
+  if (!user) {
+    return <EndLanding endKey="admin" features={ADMIN_FEATURES} />;
+  }
+  if (user.role !== 'admin') {
+    window.location.replace(homeFor(user));
+    return <div className="fl-loading">正在前往对应端…</div>;
+  }
+
+  const currentTab = TABS.find(([key]) => key === tab) || TABS[0];
+  const today = new Date();
+  const dateText = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(
+    today.getDate(),
+  ).padStart(2, '0')}`;
+
   return (
-    <div className="fl-admin">
-      <aside className="fl-side">
-        <div className="fl-brand">饭来了 · 管理后台</div>
-        {TABS.map(([key, label]) => (
+    <div className="fl-shell">
+      <AppTop
+        role="平台管理中心"
+        right={
+          <>
+            <span className="fl-date-chip">
+              <Icon name="calendar" size={15} />
+              {dateText}
+            </span>
+            <span className="fl-user-chip">
+              <span className="fl-avatar">{(user.nickname || '管').slice(0, 1)}</span>
+              {user.nickname}
+            </span>
+            <button type="button" className="fl-btn fl-btn-ghost fl-btn-sm" onClick={doLogout}>
+              退出
+            </button>
+          </>
+        }
+      />
+      <div className="fl-layout">
+        <aside className="fl-side">
+          {MENU_GROUPS.map((group) => (
+            <div key={group.label} className="fl-side-group">
+              <small>{group.label}</small>
+              {group.keys.map((key) => {
+                const item = TABS.find(([k]) => k === key);
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    className={'fl-side-btn' + (tab === key ? ' is-active' : '')}
+                    onClick={() => setTab(key)}
+                  >
+                    <Icon name={item[2]} size={19} />
+                    <span>{item[1]}</span>
+                  </button>
+                );
+              })}
+            </div>
+          ))}
+        </aside>
+        <main className="fl-workspace">
+          <div className="fl-ws-head">
+            <h2>{currentTab[1]}</h2>
+            <span className="fl-meta">平台管理员 · {user.phone || user.nickname}</span>
+          </div>
+          <div className="fl-ws-body">
+            {tab === 'stats' ? <StatsPanel toast={toast} /> : null}
+            {tab === 'users' ? <UsersPanel toast={toast} /> : null}
+            {tab === 'merchants' ? <MerchantsPanel toast={toast} /> : null}
+            {tab === 'riders' ? <RidersPanel toast={toast} /> : null}
+            {tab === 'orders' ? <AdminOrdersPanel toast={toast} /> : null}
+            {tab === 'payments' ? <PaymentsPanel toast={toast} /> : null}
+            {tab === 'aftersales' ? <AfterSalesPanel toast={toast} /> : null}
+            {tab === 'delivery' ? <DeliveryPanel toast={toast} /> : null}
+            {tab === 'settings' ? <SettingsPanel toast={toast} /> : null}
+          </div>
+        </main>
+      </div>
+      <nav className="fl-mobilenav">
+        {TABS.map(([key, label, icon]) => (
           <button
             key={key}
             type="button"
-            className={'fl-side-btn' + (tab === key ? ' is-active' : '')}
+            className={tab === key ? 'is-active' : ''}
             onClick={() => setTab(key)}
           >
-            {label}
+            <Icon name={icon} size={21} />
+            <span>{label}</span>
           </button>
         ))}
-        <div className="fl-side-foot">
-          <span>{user.nickname}</span>
-          <button type="button" className="fl-btn fl-btn-ghost fl-btn-sm" onClick={doLogout}>
-            退出
-          </button>
-        </div>
-      </aside>
-      <main className="fl-admin-main">
-        {tab === 'stats' ? <StatsPanel toast={toast} /> : null}
-        {tab === 'users' ? <UsersPanel toast={toast} /> : null}
-        {tab === 'merchants' ? <MerchantsPanel toast={toast} /> : null}
-        {tab === 'riders' ? <RidersPanel toast={toast} /> : null}
-        {tab === 'orders' ? <AdminOrdersPanel toast={toast} /> : null}
-        {tab === 'payments' ? <PaymentsPanel toast={toast} /> : null}
-        {tab === 'aftersales' ? <AfterSalesPanel toast={toast} /> : null}
-        {tab === 'delivery' ? <DeliveryPanel toast={toast} /> : null}
-        {tab === 'settings' ? <SettingsPanel toast={toast} /> : null}
-      </main>
+      </nav>
     </div>
   );
 }

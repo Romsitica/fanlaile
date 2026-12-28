@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api';
 import { useAuth } from '../auth';
-import { useToast } from '../ui';
+import { Icon } from '../icons';
+import { UserTop, useToast } from '../ui';
 import { fmtMoney } from '../utils';
 
 const PAY_OPTIONS = [
@@ -124,23 +125,28 @@ export default function Checkout() {
 
   if (!items.length) {
     return (
-      <div className="fl-page fl-page-narrow">
-        <div className="fl-card">
-          <h2>购物车是空的</h2>
-          <p className="fl-muted">先回店铺挑几样想吃的吧。</p>
-          <Link className="fl-btn fl-btn-primary fl-btn-block" style={{ marginTop: 12 }} to={'/shops/' + shopId}>
-            返回店铺
-          </Link>
+      <>
+        <UserTop />
+        <div className="fl-page fl-page-narrow">
+          <div className="fl-card fl-empty-v2">
+            <h2>购物车是空的</h2>
+            <p className="fl-muted">先回店铺挑几样想吃的吧。</p>
+            <Link className="fl-btn fl-btn-primary fl-btn-block" style={{ marginTop: 12 }} to={'/shops/' + shopId}>
+              返回店铺
+            </Link>
+          </div>
         </div>
-      </div>
+      </>
     );
   }
 
   return (
-    <div className="fl-page fl-page-narrow">
-      <Link className="fl-back" to={'/shops/' + shopId}>
-        ← 返回店铺
-      </Link>
+    <>
+      <UserTop />
+      <div className="fl-page fl-page-narrow">
+        <Link className="fl-back" to={'/shops/' + shopId}>
+          <Icon name="arrowLeft" size={15} /> 返回店铺
+        </Link>
       <div className="fl-head">
         <h1>确认订单</h1>
         <p>{quote ? quote.restaurantName : '正在计算价格…'}</p>
@@ -249,6 +255,7 @@ export default function Checkout() {
           </button>
         </form>
       )}
-    </div>
+      </div>
+    </>
   );
 }

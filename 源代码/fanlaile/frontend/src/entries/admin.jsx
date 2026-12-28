@@ -2,7 +2,7 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AuthProvider } from '../auth';
-import { RequireRole, ToastProvider } from '../ui';
+import { ToastProvider } from '../ui';
 import Login from '../pages/Login.jsx';
 import Forgot from '../pages/Forgot.jsx';
 import Admin from '../pages/Admin.jsx';
@@ -15,14 +15,7 @@ createRoot(document.getElementById('root')).render(
       <AuthProvider>
         <ToastProvider>
           <Routes>
-            <Route
-              path="/"
-              element={
-                <RequireRole roles={['admin']}>
-                  <Admin />
-                </RequireRole>
-              }
-            />
+            <Route path="/" element={<Admin />} />
             <Route path="/login" element={<Login mode="admin" />} />
             <Route path="/forgot" element={<Forgot />} />
             <Route path="*" element={<Navigate to="/" replace />} />

@@ -154,9 +154,15 @@ def build_reputation(restaurant):
     total = len(reviews)
     base = {
         "reviewCount": total,
+        "positiveCount": 0,
+        "negativeCount": 0,
+        "neutralCount": 0,
         "positiveRate": 0.0,
         "avgDishRating": 0.0,
         "avgRiderRating": 0.0,
+        "distribution": [
+            {"stars": stars, "count": 0, "percent": 0.0} for stars in (5, 4, 3, 2, 1)
+        ],
         "aspects": [],
         "keywords": {"positive": [], "negative": []},
         "improvement": "",
@@ -228,13 +234,22 @@ def build_reputation(restaurant):
     else:
         summary = f"共 {total} 条评价，好评率 {positive_rate}%，口碑有待提升，建议重点改进差评集中项"
 
+    distribution = []
+    for stars in (5, 4, 3, 2, 1):
+        count = sum(1 for r in reviews if r.restaurant_rating == stars)
+        distribution.append(
+            {"stars": stars, "count": count, "percent": round(count / total * 100, 1)}
+        )
+
     return {
         "reviewCount": total,
+        "positiveCount": positive,
         "positiveRate": positive_rate,
         "negativeCount": negative,
         "neutralCount": neutral,
         "avgDishRating": avg_dish,
         "avgRiderRating": avg_rider,
+        "distribution": distribution,
         "aspects": aspects,
         "keywords": {
             "positive": [w for w, _ in pos_kw.most_common(8)],

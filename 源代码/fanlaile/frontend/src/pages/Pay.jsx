@@ -2,7 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import QRCode from 'qrcode';
 import { api, uploadFile } from '../api';
-import { useToast } from '../ui';
+import { Icon } from '../icons';
+import { UserTop, useToast } from '../ui';
 import { fmtMoney } from '../utils';
 
 export default function Pay() {
@@ -89,23 +90,32 @@ export default function Pay() {
 
   if (loading) {
     return (
-      <div className="fl-page fl-page-narrow">
-        <p className="fl-muted">正在加载订单…</p>
-      </div>
+      <>
+        <UserTop />
+        <div className="fl-page fl-page-narrow">
+          <div className="fl-card fl-loading-card">
+            <Icon name="clock" size={20} />
+            <span>正在加载订单…</span>
+          </div>
+        </div>
+      </>
     );
   }
 
   if (error || !order) {
     return (
-      <div className="fl-page fl-page-narrow">
-        <div className="fl-card">
-          <h2>订单无法打开</h2>
-          <p className="fl-muted">{error || '订单不存在'}</p>
-          <Link className="fl-btn fl-btn-ghost fl-btn-block" style={{ marginTop: 12 }} to="/orders">
-            查看我的订单
-          </Link>
+      <>
+        <UserTop />
+        <div className="fl-page fl-page-narrow">
+          <div className="fl-card fl-empty-v2">
+            <h2>订单无法打开</h2>
+            <p className="fl-muted">{error || '订单不存在'}</p>
+            <Link className="fl-btn fl-btn-ghost fl-btn-block" style={{ marginTop: 12 }} to="/orders">
+              查看我的订单
+            </Link>
+          </div>
         </div>
-      </div>
+      </>
     );
   }
 
@@ -120,10 +130,12 @@ export default function Pay() {
   const qrSource = useAlipayQr ? qrData.alipaySource : qrData.wechatSource;
 
   return (
-    <div className="fl-page fl-page-narrow">
-      <Link className="fl-back" to="/orders">
-        ← 我的订单
-      </Link>
+    <>
+      <UserTop active="orders" />
+      <div className="fl-page fl-page-narrow">
+        <Link className="fl-back" to="/orders">
+          <Icon name="arrowLeft" size={15} /> 我的订单
+        </Link>
       <div className="fl-head">
         <h1>订单支付</h1>
         <p>
@@ -247,6 +259,7 @@ export default function Pay() {
           </div>
         </>
       )}
-    </div>
+      </div>
+    </>
   );
 }

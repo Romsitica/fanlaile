@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api';
-import { useToast } from '../ui';
+import { Icon } from '../icons';
+import { UserTop, useToast } from '../ui';
 import { fmtMoney } from '../utils';
 
 const FILTERS = [
@@ -181,17 +182,17 @@ export default function Orders() {
   const visible = orders.filter(matcher);
 
   return (
-    <div className="fl-page fl-page-wide">
-      <div className="fl-topbar">
-        <div className="fl-brand-inline">我的订单</div>
-        <div className="fl-topbar-right">
+    <>
+      <UserTop active="orders" />
+      <div className="fl-page fl-page-wide fl-orders-page">
+        <div className="fl-page-title">
+          <h2>我的订单</h2>
           <Link className="fl-btn fl-btn-ghost fl-btn-sm" to="/">
-            去点单
+            <Icon name="plus" size={15} /> 去点单
           </Link>
         </div>
-      </div>
 
-      <MyStats toast={toast} tick={tick} />
+        <MyStats toast={toast} tick={tick} />
 
       <div className="fl-tabs">
         {FILTERS.map(([key, label]) => (
@@ -337,6 +338,7 @@ export default function Orders() {
           </div>
         ))
       )}
-    </div>
+      </div>
+    </>
   );
 }

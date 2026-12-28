@@ -96,6 +96,7 @@ urlpatterns = [
     path("fanlaile/api/orders/<int:order_id>/review", reviews.submit_review),
     path("fanlaile/api/orders/<int:order_id>/review/delete", reviews.delete_review),
     path("fanlaile/api/merchant/reviews", reviews.merchant_reviews),
+    path("fanlaile/api/merchant/reviews/<int:review_id>/reply", reviews.reply_review),
     path("fanlaile/api/shops/<int:shop_id>/reputation", reviews.shop_reputation),
     path("fanlaile/api/shops/<int:shop_id>/reviews", reviews.shop_reviews),
 
