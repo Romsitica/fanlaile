@@ -1,9 +1,11 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { Link, Navigate, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { api } from './api';
 import { homeFor, useAuth } from './auth';
 import { END_MAP } from './ends';
+import { SCENES, Scene } from './design/scenes';
 import Support from './Support';
+import { ActionProvider } from './design/ActionDialog';
 import { Icon } from './icons';
 
 /* ---------------------------------------------------------------- Toast */
@@ -11,6 +13,10 @@ const ToastContext = createContext(() => {});
 
 export function ToastProvider({ children }) {
   const [items, setItems] = useState([]);
+  const { pathname } = useLocation();
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  }, [pathname]);
   const push = useCallback((message, type = 'info') => {
     const id = Date.now() + Math.random();
     setItems((list) => [...list, { id, message, type }]);
@@ -20,9 +26,8 @@ export function ToastProvider({ children }) {
   }, []);
   return (
     <ToastContext.Provider value={push}>
-      {children}
-      <Support />
-      <div className="fl-toasts">
+      <ActionProvider>{children}</ActionProvider>
+      <div className="fl-toasts" role="status" aria-live="polite">
         {items.map((item) => (
           <div key={item.id} className={'fl-toast fl-toast-' + item.type}>
             {item.message}
@@ -50,9 +55,10 @@ export function PageHead({ title, sub, back }) {
   return (
     <div className="fl-head">
       {back ? (
-        <a className="fl-back" href={back}>
-          ← 返回
-        </a>
+        <div className="account-back">
+          <Brand />
+          <Link className="fl-back" to={back}><Icon name="arrowLeft" size={16} />返回登录</Link>
+        </div>
       ) : null}
       <h1>{title}</h1>
       {sub ? <p>{sub}</p> : null}
@@ -169,26 +175,41 @@ export function AppTop({ role, children, right }) {
         <Brand to="/" />
         {role ? <span className="fl-apptop-role">{role}</span> : null}
         {children ? <nav className="fl-apptop-nav">{children}</nav> : null}
-        <div className="fl-apptop-right">{right}</div>
+        <div className="fl-apptop-right"><Support />{right}</div>
       </div>
     </header>
   );
 }
 
-/* 用户端统一顶栏：品牌 + 首页/我的订单 + 账号区 */
+const CUSTOMER_LINKS = [
+  { key: 'home', path: '/', icon: 'home', title: '首页' },
+  { key: 'saved', path: '/?view=saved', icon: 'heart', title: '我的收藏' },
+  { key: 'orders', path: '/orders', icon: 'clipboard', title: '我的订单' },
+];
+
+function CustomerLinks({ active }) {
+  return CUSTOMER_LINKS.map(({ key, path, icon, title }) => (
+    <Link key={key} className={'fl-toplink' + (active === key ? ' is-active' : '')}
+      to={path} aria-current={active === key ? 'page' : undefined}>
+      <Icon name={icon} size={18} />
+      {title}
+    </Link>
+  ));
+}
+
 export function UserTop({ active = '' }) {
   const nav = useNavigate();
   const { user, ready, logout } = useAuth();
-
+  const { pathname, search } = useLocation();
+  const mainPage = pathname === '/' || pathname === '/orders';
   const doLogout = async () => {
     await logout();
     nav('/login', { replace: true });
   };
 
   return (
-    <AppTop
-      role="用户端"
-      right={
+    <>
+      <AppTop right={
         ready && user ? (
           <>
             {user.role === 'customer' ? (
@@ -197,163 +218,91 @@ export function UserTop({ active = '' }) {
                 {user.nickname}
               </span>
             ) : (
-              <button
-                type="button"
-                className="fl-btn fl-btn-primary fl-btn-sm"
-                onClick={() => {
-                  window.location.href = homeFor(user);
-                }}
-              >
-                进入工作台
-              </button>
+              <a className="fl-btn fl-btn-primary fl-btn-sm" href={homeFor(user)}>进入工作台</a>
             )}
             <button type="button" className="fl-btn fl-btn-ghost fl-btn-sm" onClick={doLogout}>
-              退出
+              <Icon name="exit" size={16} />退出
             </button>
           </>
         ) : (
           <>
-            <Link className="fl-btn fl-btn-ghost fl-btn-sm" to="/login">
-              登录
-            </Link>
-            <Link className="fl-btn fl-btn-primary fl-btn-sm" to="/register">
-              注册
-            </Link>
+            <Link className="fl-btn fl-btn-ghost fl-btn-sm" to="/login" state={{ returnTo: pathname + search }}>登录</Link>
+            <Link className="fl-btn fl-btn-primary fl-btn-sm" to="/register">注册</Link>
           </>
         )
-      }
-    >
-      <Link className={'fl-toplink' + (active === 'home' ? ' is-active' : '')} to="/">
-        <Icon name="home" size={17} />
-        首页
-      </Link>
-      <Link className={'fl-toplink' + (active === 'orders' ? ' is-active' : '')} to="/orders">
-        <Icon name="clipboard" size={17} />
-        我的订单
-      </Link>
-    </AppTop>
+      }>
+        <CustomerLinks active={active} />
+      </AppTop>
+      {mainPage && (
+        <nav className="customer-dock" aria-label="底部导航">
+          <CustomerLinks active={active} />
+        </nav>
+      )}
+    </>
   );
 }
 
 /* ---------------------------------------------------------------- 端首页（未登录也可先浏览，使用功能时再检测登录） */
-const LANDING_TITLES = {
-  merchant: '轻松经营你的外卖门店',
-  rider: '接单配送，路线清晰',
-  admin: '平台运营与管理中心',
-};
-
-export function EndLanding({ endKey, features = [] }) {
-  const nav = useNavigate();
+export function EndLanding({ endKey, features = [], tabs = [] }) {
   const meta = END_MAP[endKey];
-  if (!meta) return null;
+  const scene = SCENES[endKey];
+  if (!meta || !scene) return null;
 
   return (
-    <div className={'fl-shell fl-landing fl-landing-' + meta.key}>
-      <AppTop
-        role={meta.label}
-        right={
-          <>
-            {meta.register ? (
-              <Link className="fl-btn fl-btn-ghost fl-btn-sm" to={meta.register}>
-                {meta.registerLabel}
-              </Link>
-            ) : null}
-            <Link className="fl-btn fl-btn-primary fl-btn-sm" to="/login">
-              登录{meta.label}
-            </Link>
-          </>
-        }
-      />
-      <div className="fl-page fl-landing-page">
-        <section className={'fl-hero fl-hero-' + meta.key + ' fl-landing-hero'}>
-          <span className="fl-badge">饭来了 · {meta.label}</span>
-          <h1>{LANDING_TITLES[meta.key] || meta.label}</h1>
-          <p>{meta.desc}</p>
-          <div className="fl-actions fl-landing-actions">
-            <Link className="fl-btn fl-btn-lg fl-landing-primary" to="/login">
-              登录{meta.label}
-            </Link>
-            {meta.register ? (
-              <Link className="fl-btn fl-btn-lg fl-landing-ghost" to={meta.register}>
-                {meta.registerLabel}
-              </Link>
-            ) : null}
-          </div>
-          <p className="fl-landing-tip">可先浏览了解各项功能，点击任意功能时再校验登录。</p>
-        </section>
-
-        {features.length ? (
-          <section className="fl-landing-section">
-            <div className="fl-list-title">
-              <h2>
-                工作台功能 <em>共 {features.length} 项</em>
-              </h2>
+    <div className="portal">
+      <AppTop role={meta.label} right={
+        <>
+          {meta.register && <Link className="fl-btn fl-btn-ghost fl-btn-sm" to={meta.register}>{meta.registerLabel}</Link>}
+          <Link className="fl-btn fl-btn-primary fl-btn-sm" to="/login">登录</Link>
+        </>
+      } />
+      <main>
+        <section className="portal-hero">
+          <div className="portal-pitch">
+            <span className="portal-tag"><Icon name={scene.icon} size={17} />饭来了 · {meta.label}</span>
+            <h1>{scene.title}</h1>
+            <p>{scene.line}</p>
+            <div className="portal-actions">
+              <Link className="fl-btn fl-btn-primary" to="/login">{scene.action}<Icon name="arrow" size={18} /></Link>
+              {meta.register && <Link className="fl-btn fl-btn-ghost" to={meta.register}>{meta.registerLabel}</Link>}
             </div>
-            <div className="fl-landing-grid">
-              {features.map((f) => (
-                <button key={f.title} type="button" className="fl-landing-card" onClick={() => nav('/login')}>
-                  <span className="fl-landing-icon">
-                    <Icon name={f.icon} size={22} />
-                  </span>
-                  <b>{f.title}</b>
-                  <p>{f.desc}</p>
-                  <em>
-                    使用需登录 <Icon name="chevronRight" size={13} />
-                  </em>
-                </button>
-              ))}
+          </div>
+          <Scene role={meta.key} />
+        </section>
+        {features.length > 0 && (
+          <section className="portal-tools">
+            <header>
+              <h2>{endKey === 'rider' ? '配送服务' : '常用功能'}</h2>
+              <span><Icon name="lock" size={14} />登录后使用</span>
+            </header>
+            <div>
+              {features.map((feature) => {
+                const panel = feature.panel || tabs.find(([, title]) => title === feature.title)?.[0];
+                return (
+                  <Link key={feature.title} to="/login" state={{ panel }} className="portal-tool">
+                    <span><Icon name={feature.icon} size={22} /></span>
+                    <section><h3>{feature.title}</h3><p>{feature.desc}</p></section>
+                    <Icon name="chevronRight" size={17} />
+                  </Link>
+                );
+              })}
             </div>
           </section>
-        ) : null}
-
-        <footer className="fl-footer">
-          <span>饭来了 · {meta.label}</span>
-        </footer>
-      </div>
-    </div>
-  );
-}
-
-/* ---------------------------------------------------------------- 趋势柱图 */
-export function BarTrend({ data, valueKey, format, hint }) {
-  const list = data || [];
-  if (!list.length) return <p className="fl-muted">暂无趋势数据</p>;
-  const valueOf = (d) => Number(d[valueKey]) || 0;
-  const max = Math.max(1, ...list.map(valueOf));
-  const peak = list.reduce((a, b) => (valueOf(b) > valueOf(a) ? b : a), list[0]);
-  const mid = list[Math.floor(list.length / 2)];
-  return (
-    <div className="fl-trend">
-      <div className="fl-trend-bars">
-        {list.map((d) => {
-          const value = valueOf(d);
-          const height = Math.max(value > 0 ? 4 : 1, Math.round((value / max) * 100));
-          const text = (format || ((v) => String(v)))(value);
-          return (
-            <div key={d.date} className="fl-trend-item" title={`${d.date}：${text}`}>
-              <div className={'fl-trend-bar' + (value > 0 ? '' : ' is-zero') + (d === peak && value > 0 ? ' is-peak' : '')} style={{ height: height + '%' }} />
-            </div>
-          );
-        })}
-      </div>
-      <div className="fl-trend-axis">
-        <span>{list[0].date.slice(5)}</span>
-        {list.length > 2 ? <span>{mid.date.slice(5)}</span> : null}
-        <span>{list[list.length - 1].date.slice(5)}</span>
-      </div>
-      {hint ? <p className="fl-meta">{hint}</p> : null}
+        )}
+      </main>
     </div>
   );
 }
 
 /* ---------------------------------------------------------------- 路由守卫 */
 export function RequireRole({ roles, children }) {
+  const { pathname, search } = useLocation();
   const { user, ready } = useAuth();
   if (!ready) {
     return <div className="fl-loading">正在加载…</div>;
   }
   if (!user) {
-    return <Navigate to="/login" replace />;
+    return <Navigate to="/login" state={{ returnTo: pathname + search }} replace />;
   }
   if (roles && !roles.includes(user.role)) {
     // 账号属于其他端：整页跳转到对应子区

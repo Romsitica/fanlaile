@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { loginTarget } from './Login';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { api, setToken } from '../api';
 import { useAuth } from '../auth';
 import { CaptchaRow, Field, PageHead, SmsButton, useCaptcha, useToast } from '../ui';
 
 export default function Register() {
   const nav = useNavigate();
+  const { state } = useLocation();
   const toast = useToast();
   const { refresh } = useAuth();
   const captcha = useCaptcha();
@@ -48,7 +50,7 @@ export default function Register() {
       setToken(res.token);
       await refresh();
       toast('注册成功，欢迎使用饭来了', 'ok');
-      nav('/', { replace: true });
+      nav(loginTarget('user', state), { replace: true });
     } catch (err) {
       toast(err.message, 'error');
       captcha.reload();
@@ -86,7 +88,7 @@ export default function Register() {
           {busy ? '提交中…' : '注册并登录'}
         </button>
         <div className="fl-links">
-          <Link to="/login">已有账号？去登录</Link>
+          <Link to="/login" state={state}>已有账号？去登录</Link>
         </div>
       </form>
     </div>

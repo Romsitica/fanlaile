@@ -1,22 +1,37 @@
 import { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth';
 import { END_MAP } from '../ends';
-import { Brand, Field, useToast } from '../ui';
+import { Brand, useToast } from '../ui';
+import { Icon } from '../icons';
+import { Scene, SCENES } from '../design/scenes';
+
+// 登录完成仅回到本端已知的页面。各工作台再用自己的 TABS 校验栏目。
+export function loginTarget(mode, state) {
+  if (mode === 'user') {
+    const path = state?.returnTo;
+    if (typeof path === 'string' && /^\/(?:orders|(?:shops|checkout|review|pay)\/\d+)?(?:\?[^#]*)?$/.test(path)) return path;
+  } else if (typeof state?.panel === 'string' && /^[a-z]+$/.test(state.panel)) {
+    return '/#' + state.panel;
+  }
+  return '/';
+}
 
 export default function Login({ mode = 'user' }) {
   const nav = useNavigate();
+  const { state } = useLocation();
   const toast = useToast();
   const { user, ready, login, logout } = useAuth();
   const meta = END_MAP[mode] || END_MAP.user;
+  const scene = SCENES[meta.key];
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
   const [showPwd, setShowPwd] = useState(false);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    if (ready && user && user.role === meta.role) nav('/', { replace: true });
-  }, [ready, user, meta, nav]);
+    if (ready && user?.role === meta.role) nav(loginTarget(mode, state), { replace: true });
+  }, [ready, user, mode, meta, nav, state]);
 
   const submit = async (e) => {
     e.preventDefault();
@@ -30,11 +45,8 @@ export default function Login({ mode = 'user' }) {
       const signed = await login(phone.trim(), password);
       if (signed.role !== meta.role) {
         await logout();
-        toast(`该账号不属于${meta.label}，请使用本端账号登录`, 'error');
-        return;
+        toast('该账号不属于' + meta.label + '，请使用本端账号登录', 'error');
       }
-      toast('欢迎回来，' + (signed.nickname || signed.phone), 'ok');
-      nav('/', { replace: true });
     } catch (err) {
       toast(err.message, 'error');
     } finally {
@@ -45,82 +57,60 @@ export default function Login({ mode = 'user' }) {
   const wrongEnd = ready && user && user.role !== meta.role;
 
   return (
-    <div className={'fl-page fl-page-narrow fl-login fl-login-' + meta.key}>
-      <div className="fl-auth-brand">
-        <Brand to="/" />
-      </div>
-      <div className={'fl-hero fl-hero-' + meta.key}>
-        <span className="fl-badge">饭来了 · {meta.label}</span>
-        <h1>{meta.label}登录</h1>
-        <p>{meta.desc}</p>
-      </div>
-
-      {wrongEnd ? (
-        <div className="fl-card">
-          <div className="fl-list-head">
-            <b>当前登录账号不属于{meta.label}</b>
-            <span className="fl-tag fl-tag-muted">请重新登录</span>
+    <main className="access">
+      <div className="access-frame">
+        <div className="access-visual">
+          <div className="access-brand"><Brand /><span>{meta.label}</span></div>
+          <div className="access-message">
+            <h2>{scene.title}</h2>
+            <p>{scene.line}</p>
           </div>
-          <p className="fl-meta">
-            {user.nickname} · {user.phone}，请退出当前账号后使用{meta.label}账号登录。
-          </p>
-          <div className="fl-actions" style={{ marginTop: 10 }}>
-            <button type="button" className="fl-btn fl-btn-primary fl-btn-sm" onClick={() => logout()}>
-              退出当前账号
-            </button>
-            <Link className="fl-btn fl-btn-ghost fl-btn-sm" to="/">
-              返回{meta.label}首页
-            </Link>
-          </div>
+          <Scene role={meta.key} />
         </div>
-      ) : null}
-
-      <form className="fl-card fl-form" onSubmit={submit}>
-        <Field label="手机号">
-          <input
-            className="fl-input"
-            type="tel"
-            inputMode="numeric"
-            maxLength={11}
-            value={phone}
-            onChange={(e) => setPhone(e.target.value)}
-            placeholder="请输入 11 位手机号"
-          />
-        </Field>
-        <Field label="密码">
-          <div className="fl-row">
-            <input
-              className="fl-input"
-              type={showPwd ? 'text' : 'password'}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="请输入密码"
-            />
-            <button type="button" className="fl-btn fl-btn-ghost fl-btn-sm" onClick={() => setShowPwd((v) => !v)}>
-              {showPwd ? '隐藏' : '显示'}
-            </button>
+        <section className="access-main">
+          <Link to="/" className="access-back"><Icon name="arrowLeft" size={16} />返回首页</Link>
+          <div className="access-intro">
+            <h1>{meta.label}登录</h1>
+            <p>欢迎回来，请使用{mode === 'admin' ? '管理员' : '手机'}账号登录</p>
           </div>
-        </Field>
-        <button className="fl-btn fl-btn-primary fl-btn-block" type="submit" disabled={busy}>
-          {busy ? '登录中…' : `登录${meta.label}`}
-        </button>
-        <div className="fl-links">
-          <Link to="/forgot">忘记密码</Link>
-        </div>
-      </form>
-
-      <div className="fl-card">
-        {meta.register ? (
-          <>
-            <p className="fl-muted">还没有{meta.label}账号？</p>
-            <div className="fl-links">
-              <Link to={meta.register}>{meta.registerLabel}</Link>
+          {wrongEnd ? (
+            <div className="access-mismatch">
+              <Icon name="alert" size={28} />
+              <h2>当前账号不属于{meta.label}</h2>
+              <p>请先退出 {user.nickname || '当前账号'}，再使用{meta.label}账号登录。</p>
+              <button type="button" className="fl-btn fl-btn-primary" onClick={() => logout()}>退出当前账号</button>
             </div>
-          </>
-        ) : (
-          <p className="fl-muted">管理员账号由平台统一分配。</p>
-        )}
+          ) : (
+            <form className="access-form" onSubmit={submit}>
+              <label htmlFor="access-phone">手机号</label>
+              <div>
+                <Icon name="phone" size={19} />
+                <input type="tel" id="access-phone" autoComplete="username" inputMode="numeric" maxLength={11}
+                  value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="请输入 11 位手机号" />
+              </div>
+              <label htmlFor="access-password">密码</label>
+              <div>
+                <Icon name="lock" size={19} />
+                <input type={showPwd ? 'text' : 'password'} id="access-password" autoComplete="current-password"
+                  value={password} onChange={(e) => setPassword(e.target.value)} placeholder="请输入登录密码" />
+                <button type="button" className="icon-button" aria-label={showPwd ? '隐藏密码' : '显示密码'}
+                  aria-pressed={showPwd} onClick={() => setShowPwd((v) => !v)}>
+                  <Icon name={showPwd ? 'hide' : 'eye'} size={20} />
+                </button>
+              </div>
+              <Link className="access-forgot" to="/forgot">忘记密码？</Link>
+              <button className="fl-btn fl-btn-primary fl-btn-block" type="submit" disabled={busy || !ready}>
+                {busy ? '登录中…' : '登录'}<Icon name="arrow" size={18} />
+              </button>
+            </form>
+          )}
+          <footer>
+            {meta.register ? (
+              <>还没有账号？<Link to={meta.register} state={state}>{meta.registerLabel}</Link></>
+            ) : <><Icon name="shield" size={16} />管理员账号由平台统一分配</>}
+          </footer>
+        </section>
       </div>
-    </div>
+    </main>
   );
 }

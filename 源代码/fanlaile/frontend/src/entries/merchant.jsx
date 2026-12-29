@@ -8,6 +8,10 @@ import Forgot from '../pages/Forgot.jsx';
 import MerchantApply from '../pages/MerchantApply.jsx';
 import MerchantHome from '../pages/MerchantHome.jsx';
 import '../styles.css';
+import '../design/base.css';
+import '../design/public.css';
+import '../design/desk.css';
+import '../design/merchant.css';
 
 /* 商户端独立页面：部署在 /fanlaile-merchant/ 子区 */
 createRoot(document.getElementById('root')).render(

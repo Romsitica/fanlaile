@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from './api';
+import { Icon } from './icons';
 import { useAuth } from './auth';
 import './support.css';
 
@@ -27,6 +28,7 @@ function Panel({ role }) {
   const [draft, setDraft] = useState({});
   const [done, setDone] = useState(false);
   const log = useRef(null);
+  const modal = useRef(null);
   const version = useRef(0);
   const endpoint = admin ? '/admin/support' : '/support';
 
@@ -43,9 +45,15 @@ function Panel({ role }) {
     if (!open) return;
     refresh();
     const timer = setInterval(() => { if (!document.hidden) refresh(); }, 8000);
-    const close = e => { if (e.key === 'Escape') show(false); };
-    window.addEventListener('keydown', close);
-    return () => { clearInterval(timer); window.removeEventListener('keydown', close); };
+    const dialog = modal.current;
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    dialog.showModal();
+    return () => {
+      dialog.close();
+      document.body.style.overflow = overflow;
+      clearInterval(timer);
+    };
   }, [open]);
   const messages = data?.messages || [];
   useEffect(() => {
@@ -67,19 +75,20 @@ function Panel({ role }) {
   const tickets = data?.tickets || [];
   const active = tickets.filter(t => t.ticket !== 'resolved');
   const title = admin ? '客服工作台' : '饭小助';
-  if (!open) return (
-    <button className="cs-launch" onClick={() => show(true)}>
+  return (
+    <>
+    <button type="button" className="cs-launch" onClick={() => show(true)} aria-label={title} title={title} aria-haspopup="dialog">
       <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
         <path d="M3 14v-3a9 9 0 0 1 18 0v5a5 5 0 0 1-5 5h-4M3 11h4v7H5a2 2 0 0 1-2-2zM21 11h-4v6h4"/>
-      </svg>{admin ? title : '智能客服'}
+      </svg><span>{title}</span>
     </button>
-  );
-  return (
-    <aside className="cs-panel" aria-label={title}>
-      <header><div><strong>{title}</strong>
+    {open && <dialog className="cs-panel" aria-label={title} ref={modal}
+      onCancel={(e) => { e.preventDefault(); show(false); }}
+      onClick={(e) => { if (e.target === modal.current) show(false); }}>
+      <header><i><Icon name={admin ? 'message' : 'sparkles'} size={21} /></i><div><strong>{title}</strong>
         <small>{admin ? '平台人工服务' : roles[role] + '服务 · ' + (data?.ai ? '智能问答' : '本地知识库')}</small></div>
-        <button onClick={refresh}>刷新</button>
-        <button aria-label="关闭客服" onClick={() => show(false)}>✕</button>
+        <button aria-label="刷新客服" onClick={refresh}><Icon name="refresh" size={16} /></button>
+        <button aria-label="关闭客服" onClick={() => show(false)}><Icon name="x" size={17} /></button>
       </header>
       {error && <div role="alert">{error}</div>}
       <section ref={log}>
@@ -94,7 +103,7 @@ function Panel({ role }) {
               {t.order && <small>关联订单 {t.order}</small>}
               <b>{t.question}</b><p>{t.answer}</p>
               {t.reply ? <p>人工回复 · {t.reply}</p> : <>
-                <textarea placeholder="输入处理意见，发送后工单将关闭" value={draft[t.id] || ''} maxLength={1000}
+                <textarea aria-label="处理意见" placeholder="输入处理意见，发送后工单将关闭" value={draft[t.id] || ''} maxLength={1000}
                   onChange={e => setDraft({ ...draft, [t.id]: e.target.value })} />
                 {t.ticket === 'open' && <button disabled={busy} onClick={() => send({action:'claim'},t.id)}>接单</button>}
                 <button disabled={busy || !draft[t.id]?.trim()} onClick={() => send({action:'reply',reply:draft[t.id]},t.id)}>回复并关闭</button>
@@ -128,12 +137,12 @@ function Panel({ role }) {
           {data?.orders.map(o => <option value={o.id} key={o.id}>{o.label}</option>)}
         </select>
         <form onSubmit={e => {e.preventDefault(); ask(text.trim());}}>
-          <input value={text} maxLength={490} onChange={e => setText(e.target.value)} placeholder="输入问题或描述遇到的情况" />
+          <input aria-label="咨询问题" value={text} maxLength={490} onChange={e => setText(e.target.value)} placeholder="输入问题或描述遇到的情况" />
           <button type="submit" disabled={!text.trim() || busy}>发送</button>
         </form>
         <button disabled={busy} onClick={() => ask('转人工：' + (text.trim() || '请协助处理我的问题'))}>联系人工客服</button>
       </footer>}
-    </aside>
+    </dialog>}
+    </>
   );
 }
-

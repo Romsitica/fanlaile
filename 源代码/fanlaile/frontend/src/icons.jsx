@@ -199,6 +199,19 @@ const PATHS = {
   heart: (
     <path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.6l-1-1a5.5 5.5 0 0 0-7.8 7.8l1 1L12 21l7.8-7.6 1-1a5.5 5.5 0 0 0 0-7.8Z" />
   ),
+  arrow: <path d="M4 12h16m-7-7 7 7-7 7" />,
+  money: <><circle cx="12" cy="12" r="9" /><path d="m8.5 7.5 3.5 4 3.5-4M12 12v5m-3-5h6m-6 3h6" /></>,
+  pin: <><circle cx="12" cy="12" r="7.5" /><circle cx="12" cy="12" r="2.5" /><path d="M12 2v3m0 14v3M2 12h3m14 0h3" /></>,
+  trend: <path d="M3 17l7-7 4 4 7-9m-7 0h7v7" />,
+  lock: <><rect x="4" y="10" width="16" height="11" rx="3" /><path d="M7.5 10V7a4.5 4.5 0 1 1 9 0v3M12 14v3" /></>,
+  eye: <><path d="M2 12Q12-3 22 12 12 27 2 12Z" /><circle cx="12" cy="12" r="3" /></>,
+  hide: <path d="M3 3l18 18M9 5q7-2 13 7l-3 4M5.5 7.5 2 12q6 9 14 6M9 10a3 3 0 0 0 4 5" />,
+  more: <g fill="currentColor" stroke="none">{[5, 12, 19].map(x => <circle key={x} cx={x} cy="12" r="1.9" />)}</g>,
+  bin: <path d="M4 6h16m-14 0 1 14h10l1-14M9 6V3h6v3m-5 4v6m4-6v6" />,
+  shield: <path d="M12 2l8 3v6c0 5-3 8-8 11-5-3-8-6-8-11V5zM8 12l3 3 5-6" />,
+  send: <path d="M21 3l-6 18-4-8-8-4zM11 13 21 3" />,
+  grid: <>{[3, 14].flatMap(x => [3, 14].map(y => <rect key={x + '-' + y} x={x} y={y} width="7" height="7" rx="2" />))}</>,
+  exit: <path d="M11 4H5v16h6m-1-8h11m-5-5 5 5-5 5" />,
   dot: <circle cx="12" cy="12" r="8" />,
 };
 

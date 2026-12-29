@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api';
 import MapView from '../components/MapView';
 import { Icon } from '../icons';
 import { UserTop, useToast } from '../ui';
 import { fmtMoney } from '../utils';
+import { Blank, OrderItems } from '../design/controls';
+import { useAsk } from '../design/ActionDialog';
 
 const ORDER_MAP_STATUSES = ['accepted', 'preparing', 'ready', 'delivering'];
 
@@ -58,6 +60,90 @@ function orderMapLines(mapData) {
   return lines;
 }
 
+// 只轮询临近视口的进行中订单。地图在展开时挂载，避免一页同时加载多套瓦片。
+function DeliveryMap({ order, onUpdate }) {
+  const el = useRef(null);
+  const [near, setNear] = useState(false);
+  const [open, setOpen] = useState(false);
+  const [data, setData] = useState(null);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const { id, status } = order;
+  useEffect(() => {
+    if (!window.IntersectionObserver) {
+      setNear(true);
+      return;
+    }
+    const observer = new IntersectionObserver(([entry]) => setNear(entry.isIntersecting), { rootMargin: '240px' });
+    observer.observe(el.current);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (!near) return;
+    let live = true;
+    let timer;
+    async function poll() {
+      try {
+        if (document.hidden) return;
+        const result = await api.get('/orders/' + id + '/map');
+        if (!live) return;
+        setData(result.map);
+        setFailed(!result.map);
+        if (result.status && result.status !== status) {
+          const updated = await api.get('/orders/' + id);
+          if (live && updated.order) onUpdate(updated.order);
+        }
+      } catch {
+        if (live) setFailed(true);
+      } finally {
+        if (live) timer = setTimeout(poll, 10000);
+      }
+    }
+    poll();
+    return () => { live = false; clearTimeout(timer); };
+  }, [id, status, near, onUpdate, attempt]);
+
+  const eta = data?.eta;
+  const rider = data?.rider;
+  return (
+    <div className="order-tracking" ref={el}>
+      {failed && (
+        <div className="tracking-failed" role="status">
+          {data ? '更新失败，显示上次的位置' : '暂时无法加载配送地图'}
+          <button className="fl-btn fl-btn-ghost fl-btn-sm" type="button" onClick={() => setAttempt((n) => n + 1)}>重试</button>
+        </div>
+      )}
+      {!data && !failed && <div className="fl-order-map-loading"><Icon name="route" size={16} /> 正在加载配送进度…</div>}
+      {data && <>
+        <button className="tracking-toggle" type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
+          <Icon name="route" size={18} />
+          <b>配送地图</b>
+          {eta && <span className={eta.risk !== 'normal' ? 'fl-danger' : ''}>{eta.riskText} · {eta.etaText}</span>}
+          <Icon name="chevronDown" size={16} />
+        </button>
+        {open && (
+          <div className="tracking-body">
+            <MapView height={236} fitKey={'order-' + id} markers={orderMapMarkers(data)} lines={orderMapLines(data)} />
+            <div className="fl-map-legend">
+              <span><i className="fl-lg fl-lg-shop" />商家：{data.shop.name}</span>
+              <span><i className="fl-lg fl-lg-dest" />收货：{data.destination.address}</span>
+              <span><i className="fl-lg fl-lg-rider" />
+                {rider ? '骑手 ' + rider.name + (rider.positionFresh ? ' · 更新于 ' + rider.updatedAt : ' · 位置待更新') : '等待平台指派骑手'}
+              </span>
+              {data.track?.length > 1 && <span><i className="fl-lg fl-lg-track" />蓝色虚线为骑手实际轨迹</span>}
+            </div>
+            <div className="fl-order-map-foot">
+              {data.shop.phone && <a className="fl-btn fl-btn-ghost fl-btn-sm" href={'tel:' + data.shop.phone}><Icon name="phone" size={14} />联系商家</a>}
+              {rider?.phone && <a className="fl-btn fl-btn-primary fl-btn-sm" href={'tel:' + rider.phone}><Icon name="phone" size={14} />联系骑手</a>}
+            </div>
+          </div>
+        )}
+      </>}
+    </div>
+  );
+}
+
 const FILTERS = [
   ['all', '全部', () => true],
   ['unpaid', '待支付', (o) => o.status === 'created'],
@@ -66,15 +152,10 @@ const FILTERS = [
   ['cancelled', '已取消', (o) => o.status === 'cancelled'],
 ];
 
-const ISSUE_PROMPT =
-  '请输入异常类型序号：\n1 配送超时\n2 商家缺货\n3 餐品洒漏\n4 骑手异常\n5 其他';
-const ISSUE_MAP = {
-  '1': 'timeout',
-  '2': 'out_of_stock',
-  '3': 'spilled',
-  '4': 'rider_abnormal',
-  '5': 'other',
-};
+const ISSUE_CHOICES = [
+  ['timeout', '配送超时'], ['out_of_stock', '商家缺货'], ['spilled', '餐品洒漏'],
+  ['rider_abnormal', '骑手异常'], ['other', '其他'],
+];
 
 function statusTone(status) {
   if (status === 'cancelled') return 'muted';
@@ -150,22 +231,29 @@ function MyStats({ toast, tick }) {
 
 export default function Orders() {
   const toast = useToast();
+  const ask = useAsk();
+  const [error, setError] = useState('');
+  const [limit, setLimit] = useState(10);
   const [orders, setOrders] = useState([]);
   const [filter, setFilter] = useState('all');
   const [loading, setLoading] = useState(true);
   const [detail, setDetail] = useState(null);
   const [tick, setTick] = useState(0);
-  const [maps, setMaps] = useState({});
+  const updateOrder = useCallback((order) => {
+    setOrders((rows) => rows.map((row) => row.id === order.id ? order : row));
+    setDetail((prev) => prev?.id === order.id ? order : prev);
+  }, []);
 
   useEffect(() => {
     let alive = true;
     setLoading(true);
+    setError('');
     api
       .get('/orders')
       .then((res) => {
         if (alive) setOrders(res.orders || []);
       })
-      .catch((e) => toast(e.message, 'error'))
+      .catch((e) => { if (alive) setError(e.message); })
       .finally(() => {
         if (alive) setLoading(false);
       });
@@ -174,40 +262,15 @@ export default function Orders() {
     };
   }, [tick, toast]);
 
-  const mapOrderIds = orders
-    .filter((o) => ORDER_MAP_STATUSES.includes(o.status))
-    .map((o) => o.id);
-  const mapKey = mapOrderIds.join(',');
-
-  // 进行中订单轮询地图数据（骑手实时位置、路网路线与 ETA）
-  useEffect(() => {
-    if (!mapKey) return undefined;
-    const ids = mapKey.split(',').map(Number);
-    let alive = true;
-    const loadMaps = () => {
-      ids.forEach((id) => {
-        api
-          .get('/orders/' + id + '/map')
-          .then((res) => {
-            if (alive) setMaps((prev) => ({ ...prev, [id]: res }));
-          })
-          .catch(() => {});
-      });
-    };
-    loadMaps();
-    const timer = setInterval(() => {
-      if (document.visibilityState !== 'hidden') loadMaps();
-    }, 10000);
-    return () => {
-      alive = false;
-      clearInterval(timer);
-    };
-  }, [mapKey]);
-
-  const reload = () => setTick((t) => t + 1);
+  const reload = () => {
+    setDetail(null);
+    setTick((t) => t + 1);
+  };
 
   const cancel = async (order) => {
-    if (!window.confirm('确定取消订单 ' + order.orderNo + ' 吗？')) return;
+    if (!await ask({
+      title: '确认取消订单？', description: order.restaurantName + ' · ' + order.orderNo, danger: true, confirm: '取消订单',
+    })) return;
     try {
       await api.post('/orders/' + order.id + '/cancel');
       toast('订单已取消', 'ok');
@@ -234,10 +297,12 @@ export default function Orders() {
   );
 
   const applyRefund = async (order) => {
-    const input = window.prompt('请输入退款原因');
-    if (input === null) return;
-    const reason = input.trim();
-    if (!reason) return toast('请填写退款原因', 'error');
+    const answer = await ask({
+      title: '申请退款', description: order.restaurantName + ' · ' + fmtMoney(order.totalCents),
+      label: '退款原因', placeholder: '请说明需要退款的原因，方便平台审核', confirm: '提交申请',
+    });
+    if (!answer) return;
+    const reason = answer.value;
     try {
       await api.post('/orders/' + order.id + '/refund', { reason });
       toast('退款申请已提交，等待平台审核', 'ok');
@@ -248,11 +313,12 @@ export default function Orders() {
   };
 
   const reportIssue = async (order) => {
-    const choice = window.prompt(ISSUE_PROMPT, '1');
-    if (choice === null) return;
-    const issueType = ISSUE_MAP[choice.trim()];
-    if (!issueType) return toast('请输入 1-5 的序号', 'error');
-    const desc = window.prompt('请简单描述问题（选填）') || '';
+    const answer = await ask({
+      title: '异常反馈', description: order.restaurantName + ' · ' + order.orderNo, choices: ISSUE_CHOICES,
+      label: '问题描述', required: false, placeholder: '请补充具体情况，方便平台处理', confirm: '提交反馈',
+    });
+    if (!answer) return;
+    const { choice: issueType, value: desc } = answer;
     try {
       await api.post('/orders/' + order.id + '/issue', { issueType, description: desc.trim() });
       toast('异常反馈已提交，平台会尽快处理', 'ok');
@@ -271,20 +337,26 @@ export default function Orders() {
       <div className="fl-page fl-page-wide fl-orders-page">
         <div className="fl-page-title">
           <h2>我的订单</h2>
-          <Link className="fl-btn fl-btn-ghost fl-btn-sm" to="/">
-            <Icon name="plus" size={15} /> 去点单
-          </Link>
+          <div className="fl-actions">
+            <button type="button" className="fl-btn fl-btn-ghost fl-btn-sm" onClick={reload} disabled={loading}>
+              <Icon name="refresh" size={15} />刷新
+            </button>
+            <Link className="fl-btn fl-btn-primary fl-btn-sm" to="/">
+              <Icon name="plus" size={15} />去点餐
+            </Link>
+          </div>
         </div>
 
         <MyStats toast={toast} tick={tick} />
 
-      <div className="fl-tabs">
+      <div className="fl-tabs order-tabs">
         {FILTERS.map(([key, label]) => (
           <button
             key={key}
             type="button"
             className={'fl-chip' + (filter === key ? ' is-active' : '')}
-            onClick={() => setFilter(key)}
+            aria-pressed={filter === key}
+            onClick={() => { setFilter(key); setLimit(10); setDetail(null); }}
           >
             {label}
           </button>
@@ -293,111 +365,42 @@ export default function Orders() {
 
       {loading ? (
         <p className="fl-muted">加载中…</p>
+      ) : error ? (
+        <Blank title="订单加载失败" text={error} icon="alert">
+          <button type="button" className="fl-btn fl-btn-primary" onClick={reload}>重试</button>
+        </Blank>
       ) : !visible.length ? (
         <div className="fl-card fl-empty-card">
-          <h2>还没有订单</h2>
+          <h2>{filter === 'all' ? '还没有订单' : '暂无此类订单'}</h2>
           <p className="fl-muted">挑一家喜欢的饭店，点一份热乎的外卖吧。</p>
           <Link className="fl-btn fl-btn-primary fl-btn-sm" style={{ marginTop: 10 }} to="/">
             去点单
           </Link>
         </div>
       ) : (
-        visible.map((order) => (
+        <div className="order-history">
+        {visible.slice(0, limit).map((order) => (
           <div key={order.id} className="fl-card fl-order-card">
             <div className="fl-list-head">
-              <b>{order.restaurantName}</b>
-              <span className={'fl-tag fl-tag-' + statusTone(order.status)}>{order.statusText}</span>
+              <Link to={'/shops/' + order.restaurantId} className="order-store" state={{ fromList: '/orders' }}>
+                <Icon name="store" size={19} /><b>{order.restaurantName}</b><Icon name="chevronRight" size={15} />
+              </Link>
+              <span className={'fl-tag fl-tag-' + statusTone(order.status)}>{order.status === 'paid' ? '待接单' : order.statusText}</span>
             </div>
             <p className="fl-meta">
               订单号 {order.orderNo} · {order.createdAt}
             </p>
-            {ORDER_MAP_STATUSES.includes(order.status) ? (
-              maps[order.id] && maps[order.id].map ? (
-                (() => {
-                  const md = maps[order.id].map;
-                  return (
-                    <div className="fl-order-map-card">
-                      <div className="fl-order-map-head">
-                        <span className="fl-order-map-title">
-                          <Icon name="route" size={16} /> 配送地图
-                          {md.rider && md.rider.positionFresh ? (
-                            <em>骑手位置更新 {md.rider.updatedAt}</em>
-                          ) : null}
-                        </span>
-                        <span
-                          className={
-                            'fl-tag ' +
-                            (md.eta.risk === 'overdue'
-                              ? 'fl-tag-rejected'
-                              : md.eta.risk === 'warning'
-                                ? 'fl-tag-pending'
-                                : 'fl-tag-approved')
-                          }
-                        >
-                          {md.eta.riskText} · {md.eta.etaText}
-                        </span>
-                      </div>
-                      <MapView
-                        height={236}
-                        fitKey={'order-' + order.id}
-                        markers={orderMapMarkers(md)}
-                        lines={orderMapLines(md)}
-                      />
-                      <div className="fl-map-legend">
-                        <span>
-                          <i className="fl-lg fl-lg-shop" /> 商家：{md.shop.name}
-                        </span>
-                        <span>
-                          <i className="fl-lg fl-lg-dest" /> 收货：{md.destination.address}
-                        </span>
-                        <span>
-                          <i className="fl-lg fl-lg-rider" />
-                          {md.rider
-                            ? md.rider.positionFresh
-                              ? `骑手 ${md.rider.name} 正在配送中`
-                              : `骑手 ${md.rider.name} 位置待上报`
-                            : '等待平台指派骑手'}
-                        </span>
-                        {md.track && md.track.length > 1 ? (
-                          <span>
-                            <i className="fl-lg fl-lg-track" /> 蓝色虚线为骑手实际轨迹
-                          </span>
-                        ) : null}
-                      </div>
-                      {md.rider && md.rider.phone ? (
-                        <div className="fl-order-map-foot">
-                          <span className="fl-meta">
-                            商家电话 {md.shop.phone} · 骑手电话 {md.rider.phone}
-                          </span>
-                          <a className="fl-btn fl-btn-ghost fl-btn-sm" href={'tel:' + md.rider.phone}>
-                            <Icon name="phone" size={14} /> 联系骑手
-                          </a>
-                        </div>
-                      ) : null}
-                    </div>
-                  );
-                })()
-              ) : (
-                <div className="fl-order-map-loading">
-                  <Icon name="mapPin" size={15} /> 正在加载配送地图…
-                </div>
-              )
-            ) : null}
-            <div className="fl-order-items">
-              {(order.items || []).map((item) => (
-                <span key={item.id} className="fl-order-item">
-                  {item.dishName} ×{item.quantity}
-                </span>
-              ))}
-            </div>
+            {ORDER_MAP_STATUSES.includes(order.status) && <DeliveryMap order={order} onUpdate={updateOrder} />}
+            <OrderItems items={order.items} />
             <p className="fl-meta">
               {order.payMethodText}
-              {order.payMethod !== 'cash' ? ` · ${order.payStatusText}` : '（送达时付款）'}
+              {order.payMethod !== 'cash' || order.payStatus === 'paid' ? ' · ' + order.payStatusText :
+                order.status === 'cancelled' ? '' : order.status === 'delivered' ? ' · 已送达，待结算' : '（送达时付款）'}
             </p>
             {order.rejectReason ? <p className="fl-meta fl-danger">提示：{order.rejectReason}</p> : null}
             <div className="fl-order-foot">
               <span className="fl-order-total">
-                实付 <b>{fmtMoney(order.totalCents)}</b>
+                {order.payStatus === 'paid' ? '实付' : '订单金额'} <b>{fmtMoney(order.totalCents)}</b>
                 <em>
                   含配送费 {fmtMoney(order.deliveryFeeCents)}
                   {order.discountCents > 0 ? ` · 已优惠 ${fmtMoney(order.discountCents)}` : ''}
@@ -429,7 +432,7 @@ export default function Orders() {
                 <button type="button" className="fl-btn fl-btn-ghost fl-btn-sm" onClick={() => toggleDetail(order)}>
                   {detail && detail.id === order.id ? '收起进度' : '查看进度'}
                 </button>
-                {['paid', 'accepted', 'preparing', 'ready', 'delivering', 'delivered', 'settled'].includes(order.status) ? (
+                {order.payStatus === 'paid' && ['paid', 'accepted', 'preparing', 'ready', 'delivering', 'delivered', 'settled'].includes(order.status) ? (
                   <button type="button" className="fl-btn fl-btn-ghost fl-btn-sm" onClick={() => applyRefund(order)}>
                     申请退款
                   </button>
@@ -492,7 +495,13 @@ export default function Orders() {
               </div>
             ) : null}
           </div>
-        ))
+        ))}
+        {visible.length > limit && (
+          <button type="button" className="fl-btn fl-btn-ghost fl-btn-block" onClick={() => setLimit((v) => v + 10)}>
+            加载更多订单（剩余 {visible.length - limit} 单）
+          </button>
+        )}
+        </div>
       )}
       </div>
     </>

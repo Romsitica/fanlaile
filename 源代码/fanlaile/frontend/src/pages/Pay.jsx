@@ -5,11 +5,13 @@ import { api, uploadFile } from '../api';
 import { Icon } from '../icons';
 import { UserTop, useToast } from '../ui';
 import { fmtMoney } from '../utils';
+import { useAsk } from '../design/ActionDialog';
 
 export default function Pay() {
   const { id } = useParams();
   const nav = useNavigate();
   const toast = useToast();
+  const ask = useAsk();
   const [order, setOrder] = useState(null);
   const [config, setConfig] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -25,6 +27,11 @@ export default function Pay() {
     try {
       const res = await api.get('/orders/' + id);
       setOrder(res.order);
+      // 兼容切换到自动确认前的历史凭证，避免覆盖旧凭证或引导重复转账。
+      if (res.order.payStatus === 'submitted') {
+        setNote(res.order.payNote || '');
+        setProofUrl(res.order.payProofUrl || '');
+      }
       setError('');
     } catch (e) {
       setError(e.message);
@@ -63,11 +70,16 @@ export default function Pay() {
   };
 
   const submitProof = async () => {
-    if (busy) return;
+    if (busy || uploading) return;
+    if (!await ask({
+      title: '确认已成功转账？',
+      description: '请核实已向收款方转账 ' + fmtMoney(order.totalCents) + '。确认后系统会直接将此单标记为已支付，不会再次扣款。',
+      confirm: '已转账，确认支付',
+    })) return;
     setBusy(true);
     try {
       await api.post('/orders/' + id + '/pay-proof', { payNote: note.trim(), proofUrl });
-      toast('支付成功，订单已自动确认到账', 'ok');
+      toast('已确认支付，订单状态已更新', 'ok');
       setShowProofForm(false);
       await load();
     } catch (err) {
@@ -78,7 +90,7 @@ export default function Pay() {
   };
 
   const cancelOrder = async () => {
-    if (!window.confirm('确定取消该订单吗？取消后库存将释放')) return;
+    if (!await ask({ title: '确认取消订单？', description: '取消后将释放本单占用的库存。', danger: true, confirm: '取消订单' })) return;
     try {
       await api.post('/orders/' + id + '/cancel');
       toast('订单已取消', 'ok');
@@ -119,7 +131,9 @@ export default function Pay() {
     );
   }
 
-  const paid = order.payStatus === 'paid' || !['created'].includes(order.status);
+  const cancelled = order.status === 'cancelled';
+  const paid = order.payStatus === 'paid';
+  const previousProof = order.payStatus === 'submitted';
   const isCash = order.payMethod === 'cash';
   const qrData = order.payQr || {};
   const useAlipayQr = order.payMethod === 'alipay_qr';
@@ -131,7 +145,7 @@ export default function Pay() {
   return (
     <>
       <UserTop active="orders" />
-      <div className="fl-page fl-page-narrow">
+      <div className="fl-page fl-page-narrow payment-screen">
         <Link className="fl-back" to="/orders">
           <Icon name="arrowLeft" size={15} /> 我的订单
         </Link>
@@ -143,10 +157,10 @@ export default function Pay() {
       </div>
 
       <section className="fl-card fl-pay-card">
-        <p className="fl-pay-amount-label">应付金额</p>
+        <p className="fl-pay-amount-label">{cancelled ? '订单已取消' : paid ? '已付金额' : previousProof ? '待确认金额' : '应付金额'}</p>
         <p className="fl-pay-amount">{fmtMoney(order.totalCents)}</p>
         <p className="fl-muted">
-          支付方式：{order.payMethodText} · 状态：{order.statusText}
+          支付方式：{order.payMethodText} · 状态：{order.status === 'paid' ? '待接单' : order.statusText}
           {isCash ? '' : ` / ${order.payStatusText}`}
         </p>
       </section>
@@ -158,13 +172,19 @@ export default function Pay() {
         </div>
       ) : null}
 
-      {paid || isCash ? (
+      {cancelled ? (
         <section className="fl-card">
-          <h3 className="fl-sub-title">{isCash ? '货到付款订单' : '支付成功，已自动到账'}</h3>
+          <h3 className="fl-sub-title">此订单已取消，无需继续支付</h3>
+          <p className="fl-muted">如已转账，请在订单进度中查看处理情况或联系客服。</p>
+          <Link className="fl-btn fl-btn-primary fl-btn-block" to="/orders">查看我的订单</Link>
+        </section>
+      ) : paid || isCash ? (
+        <section className="fl-card">
+          <h3 className="fl-sub-title">{isCash ? '货到付款订单' : '支付已确认'}</h3>
           <p className="fl-muted">
             {isCash
-              ? '本单为货到付款，送达时向骑手或商家支付即可，无需在此页面付款。'
-              : '系统已自动确认收到款项，无需管理员审核，商家将尽快接单制作。'}
+              ? paid || order.status === 'delivered' ? '本单已送达，无需在此页面付款。' : '送达时向骑手或商家支付即可，无需在此页面付款。'
+              : '订单已标记为已支付，请在我的订单中查看最新进度。'}
           </p>
           <Link className="fl-btn fl-btn-primary fl-btn-block" style={{ marginTop: 12 }} to="/orders">
             查看我的订单
@@ -175,14 +195,17 @@ export default function Pay() {
           <section className="fl-card">
             <div className="fl-list-head">
               <h3 className="fl-sub-title" style={{ margin: 0 }}>
-                扫码付款（转账时请备注订单号）
+                {previousProof ? '已提交过凭证，请勿重复付款' : '扫码转账'}
               </h3>
-              {qrSource ? (
+              {qrSource && !previousProof ? (
                 <span className="fl-tag fl-tag-approved">
                   {qrSource === 'merchant' ? '本店收款码' : '平台收款码'}
                 </span>
               ) : null}
             </div>
+            {previousProof ? (
+              <p className="fl-hint">请核对原转账记录，若转账成功可在下方确认支付。如有疑问，请联系客服。</p>
+            ) : (
             <div className="fl-qr-wrap">
               {qrImage ? (
                 <img className="fl-qr-img" src={qrImage} alt={order.payMethodText} />
@@ -191,21 +214,24 @@ export default function Pay() {
                   平台暂未配置{order.payMethodText}，请联系客服（{config?.servicePhone || '平台客服'}）或切换支付方式重新下单。
                 </p>
               )}
-              {qr ? (
-                <div className="fl-qr-dynamic">
-                  <img className="fl-qr-img" src={qr} alt="本支付页二维码" />
-                  <p className="fl-hint">用手机扫一扫打开本支付页</p>
-                </div>
-              ) : null}
             </div>
-            <p className="fl-hint">
-              请使用{order.payMethod === 'alipay_qr' ? '支付宝' : '微信'}向收款码转账 <b>{fmtMoney(order.totalCents)}</b>，
-              并在转账备注中填写订单号 <b>{order.orderNo}</b>。完成后点击下方按钮确认支付，系统将直接确认到账。
-            </p>
+            )}
+            {qrImage && !previousProof && (
+              <p className="fl-hint">
+                使用{order.payMethod === 'alipay_qr' ? '支付宝' : '微信'}向上方收款码转账 <b>{fmtMoney(order.totalCents)}</b>，
+                备注订单号 <b>{order.orderNo}</b>。转账成功后，请在下方确认支付。
+              </p>
+            )}
+            {qr && (
+              <details className="page-qr">
+                <summary><Icon name="qr" size={17} />用手机打开此页（非收款码）<Icon name="chevronDown" size={15} /></summary>
+                <img className="fl-qr-img" src={qr} alt="仅用于打开本支付页的二维码" />
+              </details>
+            )}
 
             {!showProofForm ? (
               <button type="button" className="fl-btn fl-btn-primary fl-btn-block" onClick={() => setShowProofForm(true)}>
-                我已支付，确认到账
+                我已转账，下一步
               </button>
             ) : null}
 
@@ -223,7 +249,7 @@ export default function Pay() {
                 </label>
                 <label className="fl-field">
                   <span className="fl-label">凭证截图（选填）</span>
-                  <input type="file" accept="image/*" onChange={uploadProof} disabled={uploading} />
+                  <input type="file" accept="image/*" onChange={uploadProof} disabled={uploading || busy} />
                 </label>
                 {proofUrl ? (
                   <div className="fl-img-preview">
@@ -233,8 +259,8 @@ export default function Pay() {
                     </button>
                   </div>
                 ) : null}
-                <button type="button" className="fl-btn fl-btn-primary fl-btn-block" onClick={submitProof} disabled={busy}>
-                  {busy ? '确认中…' : '确认已支付，立即到账'}
+                <button type="button" className="fl-btn fl-btn-primary fl-btn-block" onClick={submitProof} disabled={busy || uploading}>
+                  {busy ? '确认中…' : '确认已转账'}
                 </button>
               </div>
             ) : null}
@@ -245,7 +271,7 @@ export default function Pay() {
               刷新状态
             </button>
             {order.payStatus === 'unpaid' ? (
-              <button type="button" className="fl-btn fl-btn-ghost fl-danger" onClick={cancelOrder}>
+              <button type="button" className="fl-btn fl-btn-ghost fl-danger" onClick={cancelOrder} disabled={busy || uploading}>
                 取消订单
               </button>
             ) : null}

@@ -3,7 +3,12 @@ import { useNavigate } from 'react-router-dom';
 import { api, uploadFile } from '../api';
 import { homeFor, useAuth } from '../auth';
 import { Icon } from '../icons';
-import { AppTop, EndLanding, useToast, BarTrend } from '../ui';
+import { AppTop, EndLanding, useToast } from '../ui';
+import Desk, { useDeskTab } from '../design/Desk';
+import Insights from '../design/Insights';
+import { useAsk } from '../design/ActionDialog';
+import { FoodPhoto } from '../design/controls';
+import MerchantOrders from './MerchantOrders';
 import { centsToYuan, fmtMoney, yuanToCents } from '../utils';
 
 const SHOP_CATEGORIES = ['中式快餐', '盖浇饭', '面食粉面', '炸鸡汉堡', '饮品甜品', '烧烤夜宵', '轻食沙拉'];
@@ -49,7 +54,7 @@ function DishForm({ dish, categories, onSaved, onCancel, toast }) {
 
   const submit = async (e) => {
     e.preventDefault();
-    if (saving) return;
+    if (saving || uploading) return;
     if (!form.name.trim()) return toast('请输入菜品名称', 'error');
     const priceCents = yuanToCents(form.priceYuan);
     if (priceCents <= 0) return toast('请输入正确的售价（大于 0）', 'error');
@@ -117,7 +122,7 @@ function DishForm({ dish, categories, onSaved, onCancel, toast }) {
         </label>
         <label className="fl-field">
           <span className="fl-label">菜品图片</span>
-          <input type="file" accept="image/*" onChange={onFile} disabled={uploading} />
+          <input type="file" accept="image/*" onChange={onFile} disabled={!!uploading || saving} />
         </label>
       </div>
       {form.imageUrl ? (
@@ -133,7 +138,7 @@ function DishForm({ dish, categories, onSaved, onCancel, toast }) {
         <textarea className="fl-input fl-textarea" rows={2} maxLength={255} value={form.description} onChange={set('description')} placeholder="口味、份量、配菜说明等" />
       </label>
       <div className="fl-actions">
-        <button type="submit" className="fl-btn fl-btn-primary" disabled={saving}>
+        <button type="submit" className="fl-btn fl-btn-primary" disabled={saving || !!uploading}>
           {saving ? '保存中…' : '保存菜品'}
         </button>
         <button type="button" className="fl-btn fl-btn-ghost" onClick={onCancel}>
@@ -146,6 +151,7 @@ function DishForm({ dish, categories, onSaved, onCancel, toast }) {
 
 /* ================================================================ 菜品管理 */
 function DishesPanel({ toast }) {
+  const ask = useAsk();
   const [categories, setCategories] = useState([]);
   const [dishes, setDishes] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -212,7 +218,7 @@ function DishesPanel({ toast }) {
   };
 
   const remove = async (dish) => {
-    if (!window.confirm('确定删除菜品「' + dish.name + '」吗？删除后不可恢复')) return;
+    if (!await ask({ title: '删除菜品？', description: '「' + dish.name + '」删除后不可恢复。', confirm: '删除菜品', danger: true })) return;
     try {
       await api.post('/merchant/dishes/' + dish.id + '/delete');
       toast('菜品已删除', 'ok');
@@ -223,11 +229,12 @@ function DishesPanel({ toast }) {
   };
 
   return (
-    <section className="fl-panel">
+    <section className="fl-panel inventory">
       <div className="fl-panel-head">
         <h2 className="fl-panel-title">菜品管理</h2>
+        <strong>菜品列表 <small>{loading ? '读取中' : dishes.length + ' 道'}</small></strong>
         <button type="button" className="fl-btn fl-btn-primary fl-btn-sm" onClick={() => setEditing({})}>
-          + 新增菜品
+          <Icon name="plus" size={16} />新增菜品
         </button>
       </div>
 
@@ -260,7 +267,9 @@ function DishesPanel({ toast }) {
           <option value="on">已上架</option>
           <option value="off">已下架</option>
         </select>
-        <input className="fl-input" placeholder="搜索菜品名" value={keyword} onChange={(e) => setKeyword(e.target.value)} />
+        <input className="fl-input" aria-label="搜索菜品名" onKeyDown={(e) => {
+          if (e.key === 'Enter' && !e.nativeEvent.isComposing) setFilter((f) => ({ ...f, keyword: keyword.trim() }));
+        }} placeholder="搜索菜品名" value={keyword} onChange={(e) => setKeyword(e.target.value)} />
         <button type="button" className="fl-btn fl-btn-primary fl-btn-sm" onClick={() => setFilter((f) => ({ ...f, keyword: keyword.trim() }))}>
           搜索
         </button>
@@ -269,14 +278,12 @@ function DishesPanel({ toast }) {
       {loading ? (
         <p className="fl-muted">加载中…</p>
       ) : !dishes.length ? (
-        <p className="fl-muted">还没有菜品，点击右上角“新增菜品”开始上架吧。</p>
+        <p className="fl-muted">{filter.keyword || filter.category || filter.status ? '没有匹配的菜品，请调整筛选条件。' : '还没有菜品，点击“新增菜品”开始上架吧。'}</p>
       ) : (
         <div className="fl-dish-grid">
           {dishes.map((dish) => (
             <div key={dish.id} className="fl-dish-card">
-              <div className="fl-dish-img">
-                {dish.imageUrl ? <img src={dish.imageUrl} alt={dish.name} /> : <span>暂无图片</span>}
-              </div>
+              <FoodPhoto className="fl-dish-img" src={dish.imageUrl} />
               <div className="fl-dish-body">
                 <div className="fl-list-head">
                   <b>{dish.name}</b>
@@ -316,6 +323,7 @@ function DishesPanel({ toast }) {
 
 /* ================================================================ 分类管理 */
 function CategoriesPanel({ toast }) {
+  const ask = useAsk();
   const [list, setList] = useState([]);
   const [name, setName] = useState('');
   const [sortOrder, setSortOrder] = useState('0');
@@ -352,8 +360,9 @@ function CategoriesPanel({ toast }) {
   };
 
   const rename = async (cat) => {
-    const next = window.prompt('修改分类名称', cat.name);
-    if (next === null) return;
+    const answer = await ask({ title: '修改分类名称', label: '分类名称', initial: cat.name, maxLength: 32, confirm: '保存' });
+    if (!answer) return;
+    const next = answer.value;
     if (!next.trim()) return toast('名称不能为空', 'error');
     try {
       await api.put('/merchant/categories/' + cat.id, { name: next.trim() });
@@ -365,7 +374,7 @@ function CategoriesPanel({ toast }) {
   };
 
   const remove = async (cat) => {
-    if (!window.confirm('删除分类「' + cat.name + '」？该分类下的菜品会变为未分类')) return;
+    if (!await ask({ title: '删除分类？', description: '「' + cat.name + '」下的菜品会变为未分类。', confirm: '删除分类', danger: true })) return;
     try {
       await api.post('/merchant/categories/' + cat.id + '/delete');
       toast('分类已删除', 'ok');
@@ -508,6 +517,7 @@ function PromoForm({ onSaved, onCancel, toast }) {
 }
 
 function PromosPanel({ toast }) {
+  const ask = useAsk();
   const [list, setList] = useState([]);
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
@@ -542,7 +552,7 @@ function PromosPanel({ toast }) {
   };
 
   const remove = async (promo) => {
-    if (!window.confirm('删除活动「' + promo.title + '」？')) return;
+    if (!await ask({ title: '删除活动？', description: promo.title, confirm: '删除活动', danger: true })) return;
     try {
       await api.post('/merchant/promotions/' + promo.id + '/delete');
       toast('活动已删除', 'ok');
@@ -632,7 +642,7 @@ function InfoPanel({ restaurant, toast }) {
 
   const submit = async (e) => {
     e.preventDefault();
-    if (saving) return;
+    if (saving || uploading) return;
     if (!form.name.trim() || !form.address.trim() || !form.phone.trim()) return toast('名称、地址、电话不能为空', 'error');
     setSaving(true);
     try {
@@ -690,7 +700,7 @@ function InfoPanel({ restaurant, toast }) {
         </label>
         <label className="fl-field">
           <span className="fl-label">Logo 上传</span>
-          <input type="file" accept="image/*" onChange={(e) => upload('logoUrl', e)} disabled={uploading === 'logoUrl'} />
+          <input type="file" accept="image/*" onChange={(e) => upload('logoUrl', e)} disabled={!!uploading || saving} />
         </label>
         {form.logoUrl ? (
           <div className="fl-img-preview">
@@ -700,7 +710,7 @@ function InfoPanel({ restaurant, toast }) {
             </button>
           </div>
         ) : null}
-        <button type="submit" className="fl-btn fl-btn-primary" disabled={saving}>
+        <button type="submit" className="fl-btn fl-btn-primary" disabled={saving || !!uploading}>
           {saving ? '保存中…' : '保存门店信息'}
         </button>
       </form>
@@ -709,262 +719,6 @@ function InfoPanel({ restaurant, toast }) {
 }
 
 /* ================================================================ 订单管理 */
-const ORDER_FILTERS = [
-  ['new', '新订单', ['paid']],
-  ['active', '进行中', ['accepted', 'preparing', 'ready']],
-  ['done', '已完成', ['delivered', 'settled', 'reviewed']],
-  ['cancelled', '已取消', ['cancelled']],
-  ['all', '全部', null],
-];
-
-const ISSUE_TYPES = [
-  ['out_of_stock', '商家缺货'],
-  ['timeout', '配送超时'],
-  ['spilled', '餐品洒漏'],
-  ['rider_abnormal', '骑手异常'],
-  ['other', '其他异常'],
-];
-
-function Timeline({ order }) {
-  return (
-    <div className="fl-timeline">
-      {(order.events || []).map((ev) => (
-        <div key={ev.id} className="fl-timeline-item">
-          <span className="fl-timeline-dot" />
-          <div>
-            <b>{ev.action}</b>
-            <em>
-              {ev.actorName || '系统'}
-              {ev.fromStatus && ev.toStatus && ev.fromStatus !== ev.toStatus ? ' · 状态已变更' : ''} · {ev.createdAt}
-            </em>
-            {ev.note ? <p className="fl-meta">{ev.note}</p> : null}
-          </div>
-        </div>
-      ))}
-      {!order.events || !order.events.length ? <p className="fl-muted">暂无流转记录</p> : null}
-    </div>
-  );
-}
-
-function OrdersPanel({ toast }) {
-  const [orders, setOrders] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [filter, setFilter] = useState('new');
-  const [tick, setTick] = useState(0);
-  const [detail, setDetail] = useState(null);
-  const [issue, setIssue] = useState(null);
-
-  useEffect(() => {
-    let alive = true;
-    setLoading(true);
-    api
-      .get('/orders')
-      .then((res) => {
-        if (alive) setOrders(res.orders || []);
-      })
-      .catch((e) => toast(e.message, 'error'))
-      .finally(() => {
-        if (alive) setLoading(false);
-      });
-    return () => {
-      alive = false;
-    };
-  }, [tick, toast]);
-
-  const act = async (order, action) => {
-    let note = '';
-    if (action === 'cancel') {
-      const input = window.prompt('请输入取消原因');
-      if (input === null) return;
-      note = input.trim();
-      if (!note) return toast('取消订单请填写原因', 'error');
-    }
-    try {
-      await api.post('/merchant/orders/' + order.id + '/status', { action, note });
-      toast('操作成功', 'ok');
-      setTick((t) => t + 1);
-    } catch (e) {
-      toast(e.message, 'error');
-    }
-  };
-
-  const toggleDetail = async (order) => {
-    if (detail && detail.id === order.id) {
-      setDetail(null);
-      return;
-    }
-    try {
-      const res = await api.get('/orders/' + order.id);
-      setDetail(res.order);
-    } catch (e) {
-      toast(e.message, 'error');
-    }
-  };
-
-  const submitIssue = async (orderId) => {
-    if (!issue || !issue.desc.trim()) return toast('请填写异常说明', 'error');
-    try {
-      await api.post('/orders/' + orderId + '/issue', {
-        issueType: issue.type,
-        description: issue.desc.trim(),
-      });
-      toast('异常已提报，等待平台处理', 'ok');
-      setIssue(null);
-      setTick((t) => t + 1);
-    } catch (e) {
-      toast(e.message, 'error');
-    }
-  };
-
-  const current = ORDER_FILTERS.find((f) => f[0] === filter) || ORDER_FILTERS[0];
-  const visible = current[2] ? orders.filter((o) => current[2].includes(o.status)) : orders;
-
-  return (
-    <section className="fl-panel">
-      <div className="fl-panel-head">
-        <h2 className="fl-panel-title">订单管理</h2>
-        <button type="button" className="fl-btn fl-btn-ghost fl-btn-sm" onClick={() => setTick((t) => t + 1)}>
-          刷新
-        </button>
-      </div>
-      <div className="fl-tabs">
-        {ORDER_FILTERS.map(([key, label]) => (
-          <button
-            key={key}
-            type="button"
-            className={'fl-chip' + (filter === key ? ' is-active' : '')}
-            onClick={() => setFilter(key)}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
-
-      {loading ? (
-        <p className="fl-muted">加载中…</p>
-      ) : !visible.length ? (
-        <p className="fl-muted">该状态下暂无订单。</p>
-      ) : (
-        visible.map((order) => (
-          <div key={order.id} className="fl-list-card">
-            <div className="fl-list-head">
-              <b>
-                {order.orderNo}
-                {order.acceptTimeout ? <span className="fl-tag fl-tag-rejected" style={{ marginLeft: 8 }}>接单超时</span> : null}
-              </b>
-              <span className={'fl-tag fl-tag-' + (order.status === 'cancelled' ? 'muted' : order.status === 'paid' ? 'pending' : 'approved')}>
-                {order.statusText}
-              </span>
-            </div>
-            <div className="fl-order-items">
-              {(order.items || []).map((item) => (
-                <span key={item.id} className="fl-order-item">
-                  {item.dishName} ×{item.quantity}
-                </span>
-              ))}
-            </div>
-            <p className="fl-meta">
-              实付 <b>{fmtMoney(order.totalCents)}</b> · {order.payMethodText}
-              {order.payMethod !== 'cash' ? `（${order.payStatusText}）` : ''} · 用户 {order.contactName}（{order.contactPhone}）
-            </p>
-            <p className="fl-meta">
-              收货：{order.addressText} · 下单 {order.createdAt}
-            </p>
-            {order.note ? <p className="fl-meta">备注：{order.note}</p> : null}
-            {order.rejectReason ? <p className="fl-meta fl-danger">原因：{order.rejectReason}</p> : null}
-
-            <div className="fl-actions">
-              {order.status === 'paid' ? (
-                <button type="button" className="fl-btn fl-btn-primary fl-btn-sm" onClick={() => act(order, 'accept')}>
-                  接单
-                </button>
-              ) : null}
-              {order.status === 'accepted' ? (
-                <button type="button" className="fl-btn fl-btn-primary fl-btn-sm" onClick={() => act(order, 'prepare')}>
-                  开始备餐
-                </button>
-              ) : null}
-              {order.status === 'preparing' ? (
-                <button type="button" className="fl-btn fl-btn-primary fl-btn-sm" onClick={() => act(order, 'ready')}>
-                  备餐完成
-                </button>
-              ) : null}
-              {['paid', 'accepted', 'preparing', 'ready'].includes(order.status) ? (
-                <button type="button" className="fl-btn fl-btn-ghost fl-btn-sm fl-danger" onClick={() => act(order, 'cancel')}>
-                  取消订单
-                </button>
-              ) : null}
-              <button type="button" className="fl-btn fl-btn-ghost fl-btn-sm" onClick={() => toggleDetail(order)}>
-                {detail && detail.id === order.id ? '收起进度' : '查看进度'}
-              </button>
-              {order.status !== 'cancelled' ? (
-                <button
-                  type="button"
-                  className="fl-btn fl-btn-ghost fl-btn-sm"
-                  onClick={() => setIssue({ orderId: order.id, type: 'out_of_stock', desc: '' })}
-                >
-                  提报异常
-                </button>
-              ) : null}
-            </div>
-
-            {issue && issue.orderId === order.id ? (
-              <div className="fl-issue-box">
-                <div className="fl-row">
-                  <select
-                    className="fl-input"
-                    value={issue.type}
-                    onChange={(e) => setIssue((v) => ({ ...v, type: e.target.value }))}
-                  >
-                    {ISSUE_TYPES.map(([value, label]) => (
-                      <option key={value} value={value}>
-                        {label}
-                      </option>
-                    ))}
-                  </select>
-                  <input
-                    className="fl-input"
-                    maxLength={120}
-                    placeholder="异常说明"
-                    value={issue.desc}
-                    onChange={(e) => setIssue((v) => ({ ...v, desc: e.target.value }))}
-                  />
-                </div>
-                <div className="fl-actions" style={{ marginTop: 8 }}>
-                  <button type="button" className="fl-btn fl-btn-primary fl-btn-sm" onClick={() => submitIssue(order.id)}>
-                    提交异常
-                  </button>
-                  <button type="button" className="fl-btn fl-btn-ghost fl-btn-sm" onClick={() => setIssue(null)}>
-                    取消
-                  </button>
-                </div>
-              </div>
-            ) : null}
-
-            {detail && detail.id === order.id ? (
-              <div className="fl-detail-box">
-                <Timeline order={detail} />
-                {(detail.refunds || []).length ? (
-                  <p className="fl-meta">
-                    退款：
-                    {detail.refunds.map((r) => `${r.statusText} ${fmtMoney(r.amountCents)}（${r.reason}）`).join('；')}
-                  </p>
-                ) : null}
-                {(detail.issues || []).length ? (
-                  <p className="fl-meta">
-                    异常：
-                    {detail.issues.map((i) => `${i.issueTypeText}·${i.statusText}`).join('；')}
-                  </p>
-                ) : null}
-              </div>
-            ) : null}
-          </div>
-        ))
-      )}
-    </section>
-  );
-}
-
 /* ================================================================ 评价分析（AI） */
 function ReviewsPanel({ toast }) {
   const [data, setData] = useState(null);
@@ -1198,208 +952,6 @@ function ReviewsPanel({ toast }) {
 }
 
 /* ================================================================ 经营统计 */
-const STAT_DAYS = [
-  [7, '近 7 天'],
-  [30, '近 30 天'],
-  [90, '近 90 天'],
-];
-
-function StatsPanel({ toast }) {
-  const [days, setDays] = useState(7);
-  const [draft, setDraft] = useState({ from: '', to: '' });
-  const [custom, setCustom] = useState(null);
-  const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [tick, setTick] = useState(0);
-
-  useEffect(() => {
-    let alive = true;
-    setLoading(true);
-    const params = new URLSearchParams();
-    if (custom && (custom.from || custom.to)) {
-      if (custom.from) params.set('dateFrom', custom.from);
-      if (custom.to) params.set('dateTo', custom.to);
-    } else {
-      params.set('days', String(days));
-    }
-    api
-      .get('/merchant/stats?' + params.toString())
-      .then((res) => {
-        if (alive) setData(res.stats || null);
-      })
-      .catch((e) => toast(e.message, 'error'))
-      .finally(() => {
-        if (alive) setLoading(false);
-      });
-    return () => {
-      alive = false;
-    };
-  }, [days, custom, tick, toast]);
-
-  const pickDays = (value) => {
-    setCustom(null);
-    setDays(value);
-    setTick((t) => t + 1);
-  };
-
-  const applyCustom = () => {
-    if (draft.from && draft.to && draft.from > draft.to) {
-      toast('开始日期不能晚于结束日期', 'error');
-      return;
-    }
-    setCustom({ ...draft });
-    setTick((t) => t + 1);
-  };
-
-  const isCustom = Boolean(custom && (custom.from || custom.to));
-  const st = data || {};
-  const trend = st.revenueTrend || [];
-  const peak = trend.reduce((best, d) => (d.salesCents > best.v ? { v: d.salesCents, date: d.date } : best), {
-    v: 0,
-    date: '',
-  });
-  const dishes = st.topDishes || [];
-  const statusList = (st.statusCounts || []).filter((row) => row.count > 0);
-
-  return (
-    <section className="fl-panel">
-      <div className="fl-panel-head">
-        <h2 className="fl-panel-title">经营统计</h2>
-        <button type="button" className="fl-btn fl-btn-ghost fl-btn-sm" onClick={() => setTick((t) => t + 1)}>
-          刷新
-        </button>
-      </div>
-
-      <div className="fl-toolbar">
-        {STAT_DAYS.map(([value, label]) => (
-          <button
-            key={value}
-            type="button"
-            className={'fl-chip' + (!isCustom && days === value ? ' is-active' : '')}
-            onClick={() => pickDays(value)}
-          >
-            {label}
-          </button>
-        ))}
-        <input
-          type="date"
-          className="fl-input"
-          value={draft.from}
-          onChange={(e) => setDraft((d) => ({ ...d, from: e.target.value }))}
-        />
-        <span className="fl-muted">至</span>
-        <input
-          type="date"
-          className="fl-input"
-          value={draft.to}
-          onChange={(e) => setDraft((d) => ({ ...d, to: e.target.value }))}
-        />
-        <button type="button" className="fl-btn fl-btn-primary fl-btn-sm" onClick={applyCustom}>
-          查询
-        </button>
-      </div>
-      {st.range && st.range.from ? (
-        <p className="fl-meta">
-          统计区间：{st.range.from} 至 {st.range.to}（共 {st.range.days} 天）· 按订单创建日期统计已结算/已评价订单
-        </p>
-      ) : null}
-
-      {loading && !data ? (
-        <p className="fl-muted">加载中…</p>
-      ) : (
-        <>
-          <div className="fl-stat-grid">
-            <div className="fl-stat-card is-accent">
-              <span>销售额</span>
-              <b>{fmtMoney(st.salesCents)}</b>
-            </div>
-            <div className="fl-stat-card">
-              <span>商家实收</span>
-              <b>{fmtMoney(st.merchantIncomeCents)}</b>
-            </div>
-            <div className="fl-stat-card">
-              <span>平台抽成</span>
-              <b>{fmtMoney(st.platformFeeCents)}</b>
-            </div>
-            <div className="fl-stat-card">
-              <span>成交订单数</span>
-              <b>{st.orderCount || 0} 单</b>
-            </div>
-            <div className="fl-stat-card">
-              <span>客单价</span>
-              <b>{fmtMoney(st.avgOrderCents)}</b>
-            </div>
-            <div className="fl-stat-card">
-              <span>店铺评分</span>
-              <b>
-                {st.ratingAvg || 0} 分
-                <small>（{st.ratingCount || 0} 条评价）</small>
-              </b>
-            </div>
-          </div>
-
-          <div className="fl-card" style={{ boxShadow: 'none', border: '1px solid var(--fl-line)' }}>
-            <b>每日销售额趋势</b>
-            <BarTrend
-              data={trend}
-              valueKey="salesCents"
-              format={fmtMoney}
-              hint={peak.v > 0 ? `峰值 ${peak.date.slice(5)} · ${fmtMoney(peak.v)}` : '所选时间段内暂无成交'}
-            />
-          </div>
-
-          <div className="fl-card" style={{ boxShadow: 'none', border: '1px solid var(--fl-line)' }}>
-            <b>最受欢迎菜品（Top 10）</b>
-            {dishes.length ? (
-              <div className="fl-rank-list">
-                {dishes.map((row, index) => (
-                  <div key={row.dishName} className="fl-rank-row">
-                    <span className={'fl-rank-no' + (index < 3 ? ' is-top' : '')}>{index + 1}</span>
-                    <div className="fl-rank-main">
-                      <b>{row.dishName}</b>
-                      <span className="fl-meta">
-                        售出 {row.quantity} 份 · {row.orderCount} 单 · 小计 {fmtMoney(row.salesCents)}
-                      </span>
-                    </div>
-                    <div className="fl-rank-val">
-                      <b>{row.quantity} 份</b>
-                      <div className="fl-rank-bar">
-                        <i
-                          style={{
-                            width:
-                              Math.max(4, Math.round((row.quantity / Math.max(1, dishes[0].quantity)) * 100)) + '%',
-                          }}
-                        />
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <p className="fl-muted">所选时间段内还没有已结算订单。</p>
-            )}
-          </div>
-
-          <div className="fl-card" style={{ boxShadow: 'none', border: '1px solid var(--fl-line)' }}>
-            <b>订单状态分布（所选时间段）</b>
-            {statusList.length ? (
-              <div className="fl-aspect-list">
-                {statusList.map((row) => (
-                  <span key={row.status} className="fl-aspect">
-                    {row.label} · {row.count} 单
-                  </span>
-                ))}
-              </div>
-            ) : (
-              <p className="fl-muted">所选时间段内暂无订单。</p>
-            )}
-          </div>
-        </>
-      )}
-    </section>
-  );
-}
-
 /* ================================================================ 智能备货（AI 销量预测） */
 const TREND_TEXT = { up: '销量上升', down: '销量下降', flat: '销量平稳' };
 
@@ -1606,7 +1158,7 @@ function PaymentPanel({ toast }) {
   };
 
   const save = async () => {
-    if (saving) return;
+    if (saving || uploading) return;
     setSaving(true);
     try {
       const res = await api.post('/merchant/payment', {
@@ -1633,9 +1185,10 @@ function PaymentPanel({ toast }) {
       </div>
       <input
         type="file"
+        aria-label={'上传' + label}
         accept="image/*"
         onChange={(e) => upload(key, e)}
-        disabled={uploading === key}
+        disabled={!!uploading || saving}
       />
       {uploading === key ? <p className="fl-meta">上传中…</p> : null}
       {form[key] ? (
@@ -1644,7 +1197,8 @@ function PaymentPanel({ toast }) {
           <button
             type="button"
             className="fl-btn fl-btn-ghost fl-btn-sm"
-            onClick={() => setForm((f) => ({ ...f, [key]: '' }))}
+            disabled={!!uploading || saving}
+          onClick={() => setForm((f) => ({ ...f, [key]: '' }))}
           >
             移除
           </button>
@@ -1664,11 +1218,11 @@ function PaymentPanel({ toast }) {
   }
 
   return (
-    <section className="fl-panel">
+    <section className="fl-panel payment-settings">
       <div className="fl-panel-head">
         <h2 className="fl-panel-title">收款码设置</h2>
-        <button type="button" className="fl-btn fl-btn-ghost fl-btn-sm" onClick={load}>
-          刷新
+        <button type="button" className="fl-btn fl-btn-ghost fl-btn-sm" onClick={load} disabled={saving || !!uploading}>
+          <Icon name="refresh" size={15} />刷新
         </button>
       </div>
       <p className="fl-meta">
@@ -1678,7 +1232,7 @@ function PaymentPanel({ toast }) {
         {block('wechatQr', '微信收款码', platform.wechat)}
         {block('alipayQr', '支付宝收款码', platform.alipay)}
       </div>
-      <button type="button" className="fl-btn fl-btn-primary" onClick={save} disabled={saving}>
+      <button type="button" className="fl-btn fl-btn-primary" onClick={save} disabled={saving || !!uploading}>
         {saving ? '保存中…' : '保存收款码'}
       </button>
     </section>
@@ -1720,7 +1274,7 @@ export default function MerchantHome() {
   const nav = useNavigate();
   const toast = useToast();
   const { user, ready, restaurant, refresh, logout } = useAuth();
-  const [tab, setTab] = useState('orders');
+  const tab = useDeskTab(TABS);
 
   useEffect(() => {
     refresh();
@@ -1735,7 +1289,7 @@ export default function MerchantHome() {
     return <div className="fl-loading">正在加载…</div>;
   }
   if (!user) {
-    return <EndLanding endKey="merchant" features={MERCHANT_FEATURES} />;
+    return <EndLanding endKey="merchant" features={MERCHANT_FEATURES} tabs={TABS} />;
   }
   if (user.role !== 'merchant') {
     window.location.replace(homeFor(user));
@@ -1797,7 +1351,6 @@ export default function MerchantHome() {
     );
   }
 
-  const currentTab = TABS.find(([key]) => key === tab) || TABS[0];
 
   return (
     <div className="fl-shell">
@@ -1814,49 +1367,16 @@ export default function MerchantHome() {
               {user.nickname}
             </span>
             <button type="button" className="fl-btn fl-btn-ghost fl-btn-sm" onClick={doLogout}>
-              退出登录
+              <Icon name="exit" size={16} />退出
             </button>
           </>
         }
       />
-      <div className="fl-layout">
-        <aside className="fl-side">
-          {MENU_GROUPS.map((group) => (
-            <div key={group.label} className="fl-side-group">
-              <small>{group.label}</small>
-              {group.keys.map((key) => {
-                const item = TABS.find(([k]) => k === key);
-                return (
-                  <button
-                    key={key}
-                    type="button"
-                    className={'fl-side-btn' + (tab === key ? ' is-active' : '')}
-                    onClick={() => setTab(key)}
-                  >
-                    <Icon name={item[2]} size={19} />
-                    <span>{item[1]}</span>
-                  </button>
-                );
-              })}
-            </div>
-          ))}
-        </aside>
-        <main className="fl-workspace">
-          <div className="fl-ws-head">
-            <h2>{currentTab[1]}</h2>
-            <div className="fl-ws-tools">
-              <span className="fl-tag fl-tag-approved">
-                <i className="fl-dot-live" />
-                营业中
-              </span>
-              <button type="button" className="fl-btn fl-btn-ghost fl-btn-sm" onClick={() => refresh()}>
-                <Icon name="refresh" size={15} /> 刷新
-              </button>
-            </div>
-          </div>
-          <div className="fl-ws-body">
-            {tab === 'orders' ? <OrdersPanel toast={toast} /> : null}
-            {tab === 'stats' ? <StatsPanel toast={toast} /> : null}
+      <Desk tabs={TABS} groups={MENU_GROUPS} tab={tab}
+        primary={['orders', 'dishes', 'stats', 'reviews']}
+        right={<span className="panel-identity"><Icon name="store" size={15} />{restaurant.name}</span>}>
+            {tab === 'orders' ? <MerchantOrders toast={toast} /> : null}
+            {tab === 'stats' ? <Insights role="merchant" /> : null}
             {tab === 'forecast' ? <ForecastPanel toast={toast} /> : null}
             {tab === 'dishes' ? <DishesPanel toast={toast} /> : null}
             {tab === 'categories' ? <CategoriesPanel toast={toast} /> : null}
@@ -1864,22 +1384,7 @@ export default function MerchantHome() {
             {tab === 'reviews' ? <ReviewsPanel toast={toast} /> : null}
             {tab === 'payment' ? <PaymentPanel toast={toast} /> : null}
             {tab === 'info' ? <InfoPanel restaurant={restaurant} toast={toast} /> : null}
-          </div>
-        </main>
-      </div>
-      <nav className="fl-mobilenav">
-        {TABS.map(([key, label, icon]) => (
-          <button
-            key={key}
-            type="button"
-            className={tab === key ? 'is-active' : ''}
-            onClick={() => setTab(key)}
-          >
-            <Icon name={icon} size={21} />
-            <span>{label}</span>
-          </button>
-        ))}
-      </nav>
+      </Desk>
     </div>
   );
 }

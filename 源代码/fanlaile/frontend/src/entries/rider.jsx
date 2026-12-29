@@ -8,6 +8,9 @@ import Forgot from '../pages/Forgot.jsx';
 import RiderApply from '../pages/RiderApply.jsx';
 import RiderHome from '../pages/RiderHome.jsx';
 import '../styles.css';
+import '../design/base.css';
+import '../design/public.css';
+import '../design/rider.css';
 
 /* 外卖员端独立页面：部署在 /fanlaile-rider/ 子区 */
 createRoot(document.getElementById('root')).render(

@@ -52,7 +52,7 @@ export default function MerchantApply() {
 
   const submit = async (e) => {
     e.preventDefault();
-    if (busy) return;
+    if (busy || uploading) return;
     const f = form;
     if (!/^1[3-9]\d{9}$/.test(f.phone)) return toast('请输入 11 位登录手机号', 'error');
     if (f.password.length < 6) return toast('密码至少 6 位', 'error');
@@ -148,13 +148,13 @@ export default function MerchantApply() {
           <input className="fl-input" maxLength={64} value={form.licenseNo} onChange={set('licenseNo')} placeholder="许可证编号" />
         </Field>
         <Field label="许可证照片" hint={licenseImage ? '已上传：' + licenseImage : '选填，支持 jpg/png，不超过 5MB'}>
-          <input type="file" accept="image/*" onChange={uploadLicense} disabled={uploading} />
+          <input type="file" accept="image/*" onChange={uploadLicense} disabled={uploading || busy} />
         </Field>
         <Field label="门店简介">
           <textarea className="fl-input fl-textarea" maxLength={255} rows={3} value={form.description} onChange={set('description')} placeholder="选填，招牌菜、特色等" />
         </Field>
 
-        <button className="fl-btn fl-btn-primary fl-btn-block" type="submit" disabled={busy}>
+        <button className="fl-btn fl-btn-primary fl-btn-block" type="submit" disabled={busy || uploading}>
           {busy ? '提交中…' : '提交入驻申请'}
         </button>
         <div className="fl-links">

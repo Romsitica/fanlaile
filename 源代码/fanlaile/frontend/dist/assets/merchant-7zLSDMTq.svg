@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 540 346" fill="none">
+ <defs>
+  <linearGradient id="roof" x2=".15" y2="1"><stop stop-color="#ff9369"/><stop offset=".45" stop-color="#ff5d28"/><stop offset="1" stop-color="#e83814"/></linearGradient>
+  <linearGradient id="cream" x2=".35" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#ffead0"/></linearGradient>
+  <linearGradient id="glass" x1=".2" y1="0" x2=".6" y2="1"><stop stop-color="#254555"/><stop offset="1" stop-color="#7bb5b1"/></linearGradient>
+  <linearGradient id="bag" x2=".45" y2="1"><stop stop-color="#ffcf56"/><stop offset="1" stop-color="#ff811b"/></linearGradient>
+  <filter id="shadow" x="-50%" y="-50%" width="210%" height="230%"><feDropShadow dx="0" dy="9" stdDeviation="7" flood-color="#b5420a" flood-opacity=".22"/></filter>
+  <g id="logo">
+   <path d="M2 21h46Q46 37 31 38v3H18v-3Q4 36 2 21ZM5 18q1-7 7-9 3-9 12-5 6-3 12 4 7 1 8 10Z" fill="white"/>
+   <path d="M18 27q7 8 14 0" stroke="#ff6931" stroke-width="3" stroke-linecap="round"/>
+  </g>
+  <g id="star"><path d="M0-16Q2-1 15 0 2 2 0 16-2 1-15 0-2-2 0-16" fill="white"/></g>
+ </defs>
+ <ellipse cx="274" cy="311" rx="218" ry="19" fill="#e46c21" opacity=".15"/>
+ <circle cx="263" cy="176" r="145" fill="#fff7e7" opacity=".48"/>
+ <path d="M54 132h418M90 260h330" stroke="#fff7e7" stroke-width="2" stroke-dasharray="5 9"/>
+ <g filter="url(#shadow)">
+  <rect x="134" y="96" width="272" height="198" rx="18" fill="#ffb56a"/>
+  <rect x="124" y="102" width="264" height="193" rx="17" fill="url(#cream)"/>
+  <rect x="112" y="283" width="302" height="20" rx="8" fill="#ffac6b"/>
+  <rect x="109" y="281" width="295" height="15" rx="7" fill="#fff4e3"/>
+  <rect x="149" y="173" width="121" height="83" rx="10" fill="#ffb168"/>
+  <rect x="153" y="177" width="113" height="73" rx="7" fill="url(#glass)"/>
+  <path d="M160 222l46-45h18l-67 67M187 250l73-73h-12l-74 73" fill="white" opacity=".25"/>
+  <rect x="145" y="248" width="130" height="10" rx="5" fill="#ff9157"/>
+  <rect x="286" y="172" width="77" height="110" rx="10" fill="#ffc584"/>
+  <rect x="291" y="177" width="67" height="104" rx="6" fill="url(#glass)"/>
+  <rect x="316" y="246" width="37" height="28" rx="4" fill="#fff4da" opacity=".16"/>
+  <path d="M303 207v24" stroke="#ffc759" stroke-width="6" stroke-linecap="round"/>
+  <path d="M60 44h54m-27-26v53" stroke="white" stroke-width="2" opacity="0"/>
+  <rect x="142" y="58" width="249" height="58" rx="18" fill="#ed4e1b"/>
+  <rect x="136" y="53" width="246" height="58" rx="18" fill="url(#cream)"/>
+  <rect x="152" y="65" width="218" height="34" rx="10" fill="#ff6f3d"/>
+  <circle cx="258" cy="66" r="44" fill="#fff6df"/>
+  <circle cx="258" cy="66" r="36" fill="url(#roof)"/>
+  <use href="#logo" x="233" y="45"/>
+  <path d="M261 60l24-25m-30 23 21-26" stroke="#5b3423" stroke-width="4" stroke-linecap="round"/>
+  <g filter="url(#shadow)">
+   <path d="M100 134l33-40h253l29 40v8H100" fill="url(#cream)"/>
+   <path d="M100 134l33-40h28l-26 40v6H100zM170 134l20-40h28l-13 40v6h-35zM240 134l6-40h28l1 40v6h-35zM310 134l-8-40h28l15 40v6h-35zM380 134l-22-40h28l29 40v6h-35z" fill="url(#roof)"/>
+   <path d="M100 134h35v8a17.5 17.5 0 0 1-35 0zm70 0h35v8a17.5 17.5 0 0 1-35 0zm70 0h35v8a17.5 17.5 0 0 1-35 0zm70 0h35v8a17.5 17.5 0 0 1-35 0zm70 0h35v8a17.5 17.5 0 0 1-35 0z" fill="url(#roof)"/>
+   <path d="M135 134h35v8a17.5 17.5 0 0 1-35 0zm70 0h35v8a17.5 17.5 0 0 1-35 0zm70 0h35v8a17.5 17.5 0 0 1-35 0zm70 0h35v8a17.5 17.5 0 0 1-35 0z" fill="url(#cream)"/>
+  </g>
+ </g>
+ <g filter="url(#shadow)">
+  <path d="M115 268q-1-52-37-61-18 30 37 61Z" fill="#38aa60"/>
+  <path d="M115 268q50-15 41-54-39 9-41 54Z" fill="#57b770"/>
+  <path d="M117 264q29-52-4-80-32 30 4 80Z" fill="#73cb7b"/>
+  <path d="M83 257h64l-10 45q-21 14-45 0z" fill="url(#roof)"/>
+  <rect x="79" y="252" width="72" height="16" rx="8" fill="#ff9053"/>
+ </g>
+ <g transform="translate(346 202) rotate(7 60 52)" filter="url(#shadow)">
+  <path d="M14 9h93l15 86-22 15H0z" fill="#e96217"/>
+  <path d="M11 10h83l6 99H0z" fill="url(#bag)"/>
+  <path d="M30 21V6a20 20 0 0 1 40 0v15" stroke="#a83911" stroke-width="6" stroke-linecap="round"/>
+  <use href="#logo" x="25" y="41"/>
+ </g>
+ <g transform="translate(425 55) rotate(13)" filter="url(#shadow)">
+  <rect width="73" height="56" rx="15" fill="white"/>
+  <path d="M16 39l14-14 10 7 17-18m-13 0h13v13" stroke="#f5751b" stroke-linecap="round" stroke-linejoin="round" stroke-width="5"/>
+ </g>
+ <use href="#star" x="87" y="96"/><use href="#star" x="414" y="39"/><use href="#star" x="474" y="183"/>
+ <circle cx="75" cy="157" r="8" fill="#ffd75f"/><circle cx="185" cy="32" r="5" fill="white"/>
+</svg>

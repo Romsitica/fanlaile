@@ -1,0 +1,185 @@
+/* 门店订单中心 */
+.kitchen-queue {
+  display: grid; grid-template-columns: repeat(4,minmax(0, 1fr)); gap: var(--desk-gap);
+}
+.kitchen-queue button {
+  --stage: #ed5a16; --tint: #fff0e3;
+  display: flex; align-items: center; gap: 18px; background: white;
+  border-radius: 18px; border: 1px solid #2227420a; box-shadow: var(--elevation);
+  padding: 22px; text-align: left; position: relative; overflow: hidden;
+}
+.kitchen-queue .queue-short { display: none; }
+.kitchen-queue button:nth-child(2) { --stage: #cb7e0d; --tint: #fff4d8; }
+.kitchen-queue button:nth-child(3) { --stage: #3873db; --tint: #eaf3ff; }
+.kitchen-queue button:nth-child(4) { --stage: #068864; --tint: #e1f7ed; }
+.kitchen-queue button:hover, .kitchen-queue button[aria-pressed=true] { border-color: var(--stage); }
+.kitchen-queue button[aria-pressed=true] { background: linear-gradient(117deg, #fff 15%, var(--tint)); box-shadow: 0 5px 18px var(--tint); }
+.kitchen-queue button[aria-pressed=true]::after {
+  content: ''; position: absolute; width: 56px; height: 5px; border-radius: 6px;
+  bottom: 0; left: calc(50% - 28px); background: var(--stage);
+}
+.kitchen-queue button i { display: grid; place-items: center; flex: none; width: 51px; height: 51px; border-radius: 17px; color: var(--stage); background: var(--tint); }
+.kitchen-queue [aria-pressed=true] i { background: var(--stage); color: #fff; }
+.kitchen-queue button span { color: var(--ink-2); font-size: 14px; font-weight: 550; }
+.kitchen-queue button strong { display: block; color: var(--ink); font-size: 29px; margin-top: 6px; line-height: 1.12; }
+.kitchen-filters, .kitchen-filters > div, .kitchen-filters label, .kitchen-title, .kitchen-order header,
+.kitchen-order header div, .kitchen-order footer, .ticket-contact p, .ticket-total {
+  display: flex; align-items: center;
+}
+.kitchen-filters { margin: 21px 0; gap: 12px; flex-wrap: wrap; }
+.kitchen-filters > div { gap: 5px; margin-right: auto; }
+.kitchen-filters > div button { background: transparent; border: 0; font-size: 14px; color: var(--ink-2); padding: 9px 17px; font-weight: 550; border-radius: 21px; }
+.kitchen-filters > div button[aria-pressed=true] { background: #ffe5d2; font-weight: 700; color: var(--accent-dark); }
+.kitchen-filters > div button:hover { color: var(--accent-dark); }
+.kitchen-filters label { background: white; gap: 8px; color: var(--muted); border: 1px solid var(--stroke); border-radius: 11px; height: 40px; padding: 0 12px; }
+.kitchen-filters label:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-tint); }
+.kitchen-filters input { width: 204px; min-width: 0; height: 100%; font-size: 14px; outline: none; color: var(--ink); border: none; background: transparent; }
+.kitchen-filters > .fl-btn { height: 40px; }
+.kitchen-title { gap: 12px; justify-content: space-between; margin: 0 0 13px; }
+.kitchen-title h2 { font-size: 18px; margin: 0; }
+.kitchen-title span, .kitchen-title small { color: var(--muted); font-size: 12px; font-weight: 500; }
+.kitchen-title span { margin-left: 8px; }
+.kitchen-tickets { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: var(--desk-gap); margin-bottom: var(--desk-gap); }
+.kitchen-order {
+  display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere;
+  background: #fff; border-radius: 20px; padding: 21px 23px; box-shadow: var(--elevation);
+  border: 1px solid #2d39520a;
+}
+.kitchen-order header { gap: 8px; justify-content: space-between; flex-wrap: wrap; }
+.kitchen-order header div { gap: 9px; }
+.kitchen-order header strong { font-size: 23px; letter-spacing: -.5px; }
+.kitchen-order header span, .kitchen-order header b { padding: 3px 8px; border-radius: 7px; font-size: 12px; font-weight: 600; color: var(--accent-dark); background: var(--accent-tint); }
+.kitchen-order header b { color: #c02d2b; background: #ffeaec; }
+.kitchen-order time, .ticket-number { color: var(--muted); font-size: 12px; }
+.ticket-number { margin: 4px 0 13px; }
+.kitchen-order .order-lines { border-top: 1px dashed #e4e5e9; border-bottom: 1px dashed #e4e5e9; padding: 14px 0; gap: 11px; }
+.kitchen-order .order-lines li { font-size: 15px; font-weight: 600; }
+.kitchen-order .order-lines li b { color: var(--ink); }
+.ticket-contact { margin: 14px 0 11px; display: grid; gap: 7px; }
+.ticket-contact p { color: var(--ink-2); font-size: 13px; gap: 8px; margin: 0; overflow-wrap: anywhere; }
+.ticket-contact .fl-icon { color: var(--muted); }
+.ticket-contact a:hover { color: var(--accent-dark); }
+.ticket-note { display: flex; align-items: baseline; margin: 0 0 10px; padding: 10px 12px; gap: 8px; font-size: 13px; background: #fff6e7; color: #9b4d00; border-radius: 10px; }
+.ticket-note b { flex: none; }
+.ticket-total { margin-top: auto; justify-content: space-between; gap: 7px; padding-top: 3px; color: var(--muted); font-size: 13px; }
+.ticket-total strong { color: var(--ink); font-size: 21px; }
+.kitchen-order footer { border-top: 1px solid var(--stroke); gap: 15px; margin-top: 13px; padding-top: 16px; flex-wrap: wrap; }
+.kitchen-order footer button:not(.fl-btn) { min-height: 35px; padding: 0; border: none; background: none; color: var(--ink-2); font-size: 13px; }
+.kitchen-order footer button:not(.fl-btn):hover { color: var(--accent-dark); }
+.kitchen-order footer .ticket-cancel:not(.fl-btn) { color: #c34a3d; }
+.kitchen-order footer .fl-btn { margin-left: auto; min-width: 112px; height: 42px; font-size: 15px; border-radius: 22px; gap: 10px; }
+.kitchen-order .fl-detail-box { margin-top: 14px; padding: 15px; background: var(--canvas); border-radius: 14px; }
+
+/* 菜品、备货及评价 */
+.fl-workspace .inventory .fl-panel-head > strong { font-size: 17px; }
+.inventory .fl-panel-head > strong small { font-weight: 500; font-size: 13px; color: var(--muted); margin-left: 5px; }
+.inventory .fl-toolbar .fl-input { flex: 1; max-width: 245px; }
+.fl-panel.inventory .fl-dish-grid { display: grid; grid-template-columns: repeat(auto-fill,minmax(min(300px,100%), 1fr)); gap: 16px; }
+.fl-panel.inventory .fl-dish-card {
+  display: grid; position: relative; grid-template-columns: 95px minmax(0,1fr); gap: 14px;
+  border: 1px solid var(--stroke); padding: 15px 15px 68px; border-radius: 16px; background: #fff;
+}
+.fl-panel.inventory .fl-dish-card:hover { border-color: var(--accent-line); }
+.inventory .fl-dish-card .food-photo { width: 95px; height: 104px; border-radius: 12px; }
+.inventory .fl-dish-card .fl-dish-body { padding: 0; min-width: 0; }
+.inventory .fl-dish-card .fl-dish-body .fl-list-head { font-size: 15px; gap: 5px; }
+.inventory .fl-dish-card .fl-list-head .fl-tag { flex: none; font-size: 11px; }
+.inventory .fl-dish-card .fl-meta { margin: 3px 0 0; font-size: 12px; }
+.inventory .fl-dish-card .fl-price { margin: 4px 0; font-size: 17px; }
+.inventory .fl-dish-card .fl-actions {
+  position: absolute; bottom: 14px; left: 15px; right: 15px; padding-top: 11px;
+  border-top: 1px solid var(--stroke); display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px;
+}
+.inventory .fl-dish-card .fl-actions .fl-btn { padding: 0 6px; font-size: 13px; }
+.inventory .fl-dish-card .fl-actions .fl-btn:first-child { background: var(--accent-tint); color: var(--accent-dark); border-color: transparent; }
+.inventory .fl-dish-card .fl-actions .fl-danger { color: #ce423b; }
+.fl-ws-body .fl-forecast-card { border-radius: 16px; }
+.fl-ws-body .fl-forecast-grid { gap: 16px; }
+.fl-ws-body .fl-aspect-list { display: flex; gap: 8px; flex-wrap: wrap; }
+.fl-ws-body .fl-merchant-reply, .fl-ws-body .fl-rev-reply { background: var(--canvas); border-radius: 9px; }
+.fl-ws-body .fl-review-box { border-radius: 15px; }
+.fl-ws-body .fl-toolbar .fl-btn { height: 40px; }
+@media (max-width: 1240px) {
+  .kitchen-queue button { padding: 18px 15px; gap: 12px; }
+  .kitchen-queue button span { font-size: 13px; }
+  .kitchen-queue button i { width: 40px; height: 40px; border-radius: 13px; }
+  .kitchen-queue button strong { font-size: 25px; }
+  .kitchen-order { padding: 17px; }
+  .kitchen-order footer { gap: 11px; }
+  .kitchen-order footer .fl-btn { min-width: 95px; padding-inline: 14px; }
+  .kitchen-filters > div button { padding-inline: 11px; }
+}
+@media (max-width: 1060px) {
+  .kitchen-queue button { padding: 16px 12px; gap: 8px; }
+  .kitchen-queue button i { width: 35px; height: 35px; border-radius: 12px; }
+  .kitchen-queue button i svg { width: 19px; height: 19px; }
+  .kitchen-queue button span { font-size: 12px; }
+  .kitchen-order header strong { font-size: 19px; }
+  .kitchen-order footer { gap: 9px; }
+  .kitchen-order footer button:not(.fl-btn) { font-size: 12px; }
+  .kitchen-order footer .fl-btn { min-width: auto; font-size: 14px; padding-inline: 12px; gap: 5px; }
+  .kitchen-filters { gap: 7px; }
+  .kitchen-filters > div button { font-size: 13px; padding-inline: 10px; }
+  .kitchen-filters input { width: 185px; }
+  .kitchen-order time { font-size: 11px; }
+  .kitchen-order header div { gap: 4px; }
+}
+@media (max-width: 720px) {
+  .kitchen-tickets { grid-template-columns: 1fr; }
+  .kitchen-queue { gap: 8px; }
+  .kitchen-queue button { padding: 10px 2px; gap: 0; border-radius: 13px; justify-content: center; }
+  .kitchen-queue button .queue-full { display: none; }
+  .kitchen-queue button .queue-short { display: block; }
+  .kitchen-queue button div { display: flex; flex-direction: column-reverse; gap: 5px; align-items: center; }
+  .kitchen-queue button i { position: absolute; top: 11px; width: 21px; height: 21px; left: calc(50% - 21px); border-radius: 7px; }
+  .kitchen-queue button i svg { width: 14px; height: 14px; }
+  .kitchen-queue button strong { margin-left: 24px; }
+  .kitchen-queue button[aria-pressed=true]::after { width: 30px; left: calc(50% - 15px); height: 3px; }
+  .kitchen-queue button strong { font-size: 20px; margin-top: 0; max-width: 38px; }
+  .kitchen-filters { margin: 14px 0; gap: 9px; }
+  .kitchen-filters > div { width: 100%; justify-content: space-between; }
+  .kitchen-filters > div button { padding: 8px 12px; font-size: 13px; }
+  .kitchen-filters label { flex: 1; min-width: 0; height: 38px; }
+  .kitchen-filters input { flex: 1; width: auto; }
+  .kitchen-filters input::placeholder { font-size: 13px; }
+  .kitchen-filters > .fl-btn { height: 38px; padding-inline: 14px; }
+  .kitchen-title { margin-bottom: 10px; }
+  .kitchen-title h2 { font-size: 16px; }
+  .kitchen-title small { font-size: 11px; }
+  .kitchen-order { padding: 15px; border-radius: 16px; }
+  .kitchen-order .order-lines { gap: 8px; padding: 11px 0; }
+  .kitchen-order .order-lines li { font-size: 14px; }
+  .kitchen-order .order-lines .food-photo { width: 41px; height: 41px; }
+  .ticket-contact { margin: 11px 0; gap: 6px; }
+  .ticket-contact p, .ticket-note, .ticket-total { font-size: 12px; }
+  .ticket-note { padding: 8px 10px; margin-bottom: 8px; }
+  .ticket-total strong { font-size: 19px; }
+  .kitchen-order footer { gap: 12px; padding-top: 12px; margin-top: 9px; }
+  .kitchen-order footer .fl-btn { min-width: 85px; font-size: 14px; height: 40px; }
+  .kitchen-order footer .fl-btn svg { display: none; }
+  .fl-panel.inventory .fl-dish-grid { gap: 11px; }
+  .fl-panel.inventory .fl-dish-card { grid-template-columns: 82px minmax(0,1fr); padding: 12px 12px 69px; gap: 11px; }
+  .inventory .fl-dish-card .food-photo { width: 82px; height: 98px; }
+  .inventory .fl-dish-card .fl-actions { left: 12px; right: 12px; }
+  .inventory .fl-dish-card .fl-actions .fl-btn { font-size: 12px; padding: 0 4px; }
+  .inventory .fl-toolbar .fl-input { max-width: none; }
+}
+@media (max-width: 380px) {
+  .kitchen-queue { gap: 5px; }
+  .kitchen-queue button span { font-size: 11px; }
+  .kitchen-filters > div button { padding-inline: 9px; }
+  .kitchen-order header { gap: 4px; }
+  .kitchen-order header span, .kitchen-order header b { font-size: 10px; padding: 3px 5px; }
+  .kitchen-order footer { gap: 9px; }
+  .kitchen-order footer .fl-btn { min-width: 70px; padding-inline: 11px; }
+  .inventory .fl-dish-card .fl-list-head { flex-wrap: wrap; }
+}
+
+.payment-settings .fl-payqr-block { border-radius: 15px; padding: 18px; background: var(--canvas); }
+.payment-settings .fl-payqr-block .fl-list-head { align-items: flex-start; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+.payment-settings .fl-payqr-block .fl-meta { margin-top: 12px; }
+@media (max-width: 600px) {
+  .payment-settings .fl-payqr-block { padding: 13px; }
+  .kitchen-queue button:has(strong[data-digits="3"]) i { display: none; }
+  .kitchen-queue button strong[data-digits="3"] { margin-left: 0; }
+}

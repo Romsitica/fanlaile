@@ -13,6 +13,10 @@ import Pay from '../pages/Pay.jsx';
 import Orders from '../pages/Orders.jsx';
 import Review from '../pages/Review.jsx';
 import '../styles.css';
+import '../design/base.css';
+import '../design/public.css';
+import '../design/market.css';
+import '../design/ordering.css';
 
 /* 用户端独立页面：部署在 /fanlaile-user/ 子区 */
 createRoot(document.getElementById('root')).render(

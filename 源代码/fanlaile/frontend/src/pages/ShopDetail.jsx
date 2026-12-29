@@ -1,15 +1,22 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api';
 import { useAuth } from '../auth';
 import { Icon } from '../icons';
 import { UserTop, useToast } from '../ui';
 import { fmtMoney } from '../utils';
+import { Blank, FoodPhoto, Sheet } from '../design/controls';
+import { SaveShop } from '../design/saved';
 
 const cartKey = (shopId) => 'fl_cart_' + shopId;
 
 export default function ShopDetail() {
   const { id } = useParams();
+  const { state } = useLocation();
+  const back = /^\/(?:orders|\?[^#]*)?$/.test(state?.fromList) ? state.fromList : '/';
+  const [section, setSection] = useState('menu');
+  const [bagOpen, setBagOpen] = useState(false);
+  const [confirmClear, setConfirmClear] = useState(false);
   const nav = useNavigate();
   const toast = useToast();
   const { user, ready } = useAuth();
@@ -25,6 +32,8 @@ export default function ShopDetail() {
   const [reviewLimit, setReviewLimit] = useState(8);
   const [reviewMeta, setReviewMeta] = useState({ total: 0, filteredTotal: 0, hasMore: false });
   const [reviewLoading, setReviewLoading] = useState(false);
+  const [reviewError, setReviewError] = useState('');
+  const [reviewReload, setReviewReload] = useState(0);
   const [recommend, setRecommend] = useState(null);
   const [interest, setInterest] = useState(null);
   const customer = user?.role === 'customer' ? user.id : null;
@@ -76,6 +85,7 @@ export default function ShopDetail() {
   useEffect(() => {
     let alive = true;
     setReviewLoading(true);
+    setReviewError('');
     const params = new URLSearchParams({
       filter: reviewFilter,
       sort: reviewSort,
@@ -94,30 +104,31 @@ export default function ShopDetail() {
           hasMore: Boolean(res.hasMore),
         });
       })
-      .catch(() => {})
+      .catch((err) => { if (alive) setReviewError(err.message); })
       .finally(() => {
         if (alive) setReviewLoading(false);
       });
     return () => {
       alive = false;
     };
-  }, [id, reviewFilter, reviewSort, reviewLimit]);
+  }, [id, reviewFilter, reviewSort, reviewLimit, reviewReload]);
 
   useEffect(() => {
-    api
-      .get('/shops/' + id + '/recommend')
-      .then((res) => setRecommend(res))
-      .catch(() => {});
+    let live = true;
+    api.get('/shops/' + id + '/recommend')
+      .then((res) => { if (live) setRecommend(res); })
+      .catch(() => { if (live) setRecommend(null); });
+    return () => { live = false; };
   }, [id, user && user.id]);
 
-  const updateCart = (next) => {
+  const updateCart = useCallback((next) => {
     setCart(next);
     try {
       sessionStorage.setItem(cartKey(id), JSON.stringify(next));
     } catch (e) {
       /* 忽略 */
     }
-  };
+  }, [id]);
 
   const allDishes = useMemo(() => {
     const map = {};
@@ -129,6 +140,21 @@ export default function ShopDetail() {
     return map;
   }, [data]);
 
+  useEffect(() => {
+    if (!data || loading) return;
+    const available = {};
+    Object.entries(cart).forEach(([dishId, count]) => {
+      const dish = allDishes[dishId];
+      if (dish?.available && Number.isInteger(count) && count > 0) {
+        available[dishId] = Math.min(count, dish.stock, 99);
+      }
+    });
+    if (JSON.stringify(available) !== JSON.stringify(cart)) {
+      updateCart(available);
+      toast('已根据最新库存调整购物袋');
+    }
+  }, [data, loading, allDishes, cart, updateCart, toast]);
+
   const changeQty = (dish, delta) => {
     if (!dish.available) {
       toast('该菜品已售罄', 'info');
@@ -139,6 +165,7 @@ export default function ShopDetail() {
     if (nextQty <= 0) {
       const next = { ...cart };
       delete next[dish.id];
+      if (!Object.keys(next).length) setBagOpen(false);
       updateCart(next);
       return;
     }
@@ -150,7 +177,7 @@ export default function ShopDetail() {
     updateCart({ ...cart, [dish.id]: nextQty });
   };
 
-  const cartEntries = Object.entries(cart);
+  const cartEntries = Object.entries(cart).filter(([dishId]) => allDishes[dishId]);
   const cartCount = cartEntries.reduce((sum, [, qty]) => sum + qty, 0);
   const cartTotal = cartEntries.reduce((sum, [dishId, qty]) => {
     const dish = allDishes[Number(dishId)];
@@ -158,17 +185,17 @@ export default function ShopDetail() {
   }, 0);
 
   const goCheckout = () => {
-    if (!cartCount) return;
+    if (!cartCount || !ready) return;
     if (ready && !user) {
       toast('请先登录后再下单', 'info');
-      nav('/login');
+      nav('/login', { state: { returnTo: '/checkout/' + id } });
       return;
     }
     if (user && user.role !== 'customer') {
       toast('当前账号不是食客账号，无法下单', 'error');
       return;
     }
-    nav('/checkout/' + id);
+    nav('/checkout/' + id, { state: { fromList: back } });
   };
 
   const stepper = (dish) => {
@@ -177,7 +204,7 @@ export default function ShopDetail() {
       <div className="fl-stepper">
         {qty > 0 ? (
           <>
-            <button type="button" className="fl-step-btn" onClick={() => changeQty(dish, -1)} aria-label="减少">
+            <button type="button" className="fl-step-btn" onClick={() => changeQty(dish, -1)} aria-label={'减少一份' + dish.name}>
               <Icon name="minus" size={15} />
             </button>
             <span className="fl-step-num">{qty}</span>
@@ -187,7 +214,8 @@ export default function ShopDetail() {
           type="button"
           className="fl-step-btn fl-step-add"
           onClick={() => changeQty(dish, 1)}
-          aria-label="加入购物车"
+          aria-label={'加入购物车：' + dish.name}
+          disabled={qty >= Math.min(99, dish.stock)}
         >
           <Icon name="plus" size={15} />
         </button>
@@ -214,8 +242,8 @@ export default function ShopDetail() {
       <>
         <UserTop active="home" />
         <div className="fl-page fl-page-wide">
-          <Link className="fl-back" to="/">
-            <Icon name="arrowLeft" size={15} /> 返回店铺列表
+          <Link className="fl-back" to={back}>
+            <Icon name="arrowLeft" size={15} /> {back === '/orders' ? '返回我的订单' : '返回店铺列表'}
           </Link>
           <div className="fl-card fl-empty-v2">
             <h2>店铺暂时无法访问</h2>
@@ -237,62 +265,54 @@ export default function ShopDetail() {
     <>
       <UserTop active="home" />
       <div className="fl-page fl-page-wide fl-shop-page fl-has-cart">
-        <Link className="fl-back" to="/">
-          <Icon name="arrowLeft" size={15} /> 返回店铺列表
+        <Link className="fl-back" to={back}>
+          <Icon name="arrowLeft" size={15} /> {back === '/orders' ? '返回我的订单' : '返回店铺列表'}
         </Link>
 
-        <section className="fl-shop-banner">
-          <div className="fl-shop-banner-media">
-            {shop.coverUrl ? (
-              <img src={shop.coverUrl} alt={shop.name} />
-            ) : (
-              <span className="fl-shop-cover-fallback">
-                <Icon name="store" size={34} />
-              </span>
-            )}
-          </div>
-          <div className="fl-shop-banner-body">
-            <div className="fl-list-head">
+        <section className="shop-profile">
+          <FoodPhoto icon="store" src={shop.coverUrl || shop.logoUrl} eager />
+          <div className="profile-info">
+            <div className="profile-name">
               <h1>{shop.name}</h1>
-              {customer && interest?.id === id && interest.customer === customer && (
-                <button type="button" className="fl-link-btn" disabled={interest.saving} aria-pressed={interest.favorite} onClick={toggleFavorite}>
-                  {interest.favorite ? '★ 已收藏' : '☆ 收藏店铺'}
-                </button>
-              )}
-              <span className="fl-tag fl-tag-approved">已认证</span>
+              <span><Icon name="shield" size={15} />已认证</span>
             </div>
-            <div className="fl-shop-meta">
-              <span className="fl-rating">
-                <Icon name="star" size={15} fill="currentColor" />
-                {shop.ratingCount ? shop.ratingAvg.toFixed(1) : '暂无评分'}
-                {shop.ratingCount ? `（${shop.ratingCount}）` : ''}
-              </span>
-              <span className="fl-shop-dot">·</span>
+            <div className="profile-meta">
+              <strong><Icon name="star" size={16} fill="currentColor" />
+                {shop.ratingCount ? Number(shop.ratingAvg).toFixed(1) : '暂无评分'}</strong>
+              {!!shop.ratingCount && <span>{shop.ratingCount} 条评价</span>}
               <span>{shop.category}</span>
-              <span className="fl-shop-dot">·</span>
-              <span>营业 {shop.businessHours || '—'}</span>
+              {shop.businessHours && <span><Icon name="clock" size={14} />{shop.businessHours}</span>}
             </div>
-            <p className="fl-shop-addr">
-              <Icon name="mapPin" size={14} />
-              {shop.address}
-            </p>
-            <p className="fl-shop-addr">
-              <Icon name="phone" size={14} />
-              {shop.phone}
-            </p>
-            {shop.description ? <p className="fl-shop-desc">{shop.description}</p> : null}
-            {promotions && promotions.length ? (
-              <div className="fl-deals fl-deals-lg">
+            <div className="profile-location">
+              <span><Icon name="mapPin" size={15} />{shop.address || '地址未填写'}</span>
+              {shop.phone && <a href={'tel:' + shop.phone}><Icon name="phone" size={15} />{shop.phone}</a>}
+            </div>
+            {shop.description && <p>{shop.description}</p>}
+            {promotions?.length > 0 && (
+              <div className="shop-promos">
                 {promotions.map((promo) => (
-                  <span key={promo.id}>
-                    {promo.title} · {promo.summary}
-                  </span>
+                  <span key={promo.id} title={promo.title}><Icon name="ticket" size={14} />{promo.summary || promo.title}</span>
                 ))}
               </div>
-            ) : null}
+            )}
           </div>
+          {(!user || customer) && (
+            <SaveShop label shop={shop} selected={!!interest?.favorite}
+              pending={!ready || !!(customer && (interest?.id !== id || interest.customer !== customer || interest.saving))}
+              onToggle={customer ? toggleFavorite : () => nav('/login', { state: { returnTo: '/shops/' + id } })} />
+          )}
         </section>
+        <nav className="shop-sections" aria-label="店铺内容">
+          <button type="button" aria-pressed={section === 'menu'} onClick={() => setSection('menu')}>
+            <Icon name="utensils" size={17} />点餐
+          </button>
+          <button type="button" aria-pressed={section === 'reviews'} onClick={() => setSection('reviews')}>
+            <Icon name="message" size={17} />评价{reviewMeta.total > 0 && <small>{reviewMeta.total}</small>}
+          </button>
+        </nav>
 
+        {section === 'menu' ? (
+        <>
         {recommend && recommend.dishes && recommend.dishes.length ? (
           <section className="fl-card fl-rec-card">
             <div className="fl-list-head">
@@ -305,9 +325,7 @@ export default function ShopDetail() {
             <div className="fl-rec-list">
               {recommend.dishes.map((dish) => (
                 <div key={dish.id} className="fl-rec-item">
-                  <div className="fl-rec-img">
-                    {dish.imageUrl ? <img src={dish.imageUrl} alt={dish.name} /> : <Icon name="utensils" size={26} />}
-                  </div>
+                  <FoodPhoto className="fl-rec-img" src={dish.imageUrl} />
                   <div className="fl-rec-body">
                     <b>{dish.name}</b>
                     <span className="fl-rec-reason">{dish.reason}</span>
@@ -335,7 +353,12 @@ export default function ShopDetail() {
                   key={cat.id}
                   type="button"
                   className={'fl-cat-side-btn' + (activeCat === cat.id ? ' is-active' : '')}
-                  onClick={() => setActiveCat(cat.id)}
+                  aria-pressed={activeCat === cat.id}
+                  onClick={(event) => {
+                    setActiveCat(cat.id);
+                    const list = event.currentTarget.closest('.fl-menu-layout');
+                    if (list.getBoundingClientRect().top < 90) list.scrollIntoView({ block: 'start' });
+                  }}
                 >
                   <span>{cat.name}</span>
                   {cat.dishes && cat.dishes.length ? <em>{cat.dishes.length}</em> : null}
@@ -353,15 +376,7 @@ export default function ShopDetail() {
                 <div className="fl-dish-list">
                   {dishes.map((dish) => (
                     <div key={dish.id} className="fl-dish-row">
-                      <div className="fl-dish-img">
-                        {dish.imageUrl ? (
-                          <img src={dish.imageUrl} alt={dish.name} />
-                        ) : (
-                          <span>
-                            <Icon name="utensils" size={24} />
-                          </span>
-                        )}
-                      </div>
+                      <FoodPhoto className="fl-dish-img" src={dish.imageUrl} />
                       <div className="fl-dish-body">
                         <div className="fl-list-head">
                           <b>{dish.name}</b>
@@ -389,6 +404,14 @@ export default function ShopDetail() {
           </div>
         )}
 
+        </>
+        ) : reviewError ? (
+          <Blank icon="alert" title="评价加载失败" text={reviewError}>
+            <button type="button" className="fl-btn fl-btn-ghost" onClick={() => setReviewReload((v) => v + 1)}>重试</button>
+          </Blank>
+        ) : reviewLoading && !reputation ? (
+          <p className="fl-loading" role="status">正在加载评价…</p>
+        ) : (
         <section className="fl-card fl-reviews-card">
           <div className="fl-rev-head">
             <h3 className="fl-sub-title fl-sub-title-inline">
@@ -643,35 +666,50 @@ export default function ShopDetail() {
           )}
         </section>
 
-        {cartCount > 0 ? (
-          <div className="fl-cart-bar">
-            <span className="fl-cart-bag">
-              <Icon name="bag" size={24} />
-              <i>{cartCount}</i>
-            </span>
-            <div className="fl-cart-info">
-              <b>{fmtMoney(cartTotal)}</b>
-              <span>已选 {cartCount} 件 · 结算页计算优惠与配送费</span>
-            </div>
-            <button type="button" className="fl-btn fl-btn-primary fl-cart-go" onClick={goCheckout}>
-              去结算
+        )}
+        {cartCount > 0 && (
+          <div className="bag-bar">
+            <button type="button" aria-haspopup="dialog" className="bag-view"
+              onClick={() => { setConfirmClear(false); setBagOpen(true); }}>
+              <span className="bag-icon"><Icon name="bag" size={25} /><i>{cartCount}</i></span>
+              <div><b>{fmtMoney(cartTotal)}</b><span>查看明细 · 未含优惠和配送费</span></div>
+              <Icon name="chevronDown" size={16} />
+            </button>
+            <button type="button" className="fl-btn fl-btn-primary fl-cart-go" onClick={goCheckout} disabled={!ready}>
+              去结算 <Icon name="arrow" size={17} />
             </button>
           </div>
-        ) : null}
+        )}
+        {bagOpen && cartCount > 0 && (
+          <Sheet className="bag-detail" title={'购物袋 · ' + cartCount + ' 件'} onClose={() => setBagOpen(false)}
+            action={<button type="button" className="fl-link-btn" onClick={() => {
+              if (confirmClear) { updateCart({}); setBagOpen(false); }
+              else setConfirmClear(true);
+            }}>
+              <Icon name="bin" size={15} />{confirmClear ? '确认清空？' : '清空'}
+            </button>}>
+            <ul>{cartEntries.map(([key, qty]) => {
+              const dish = allDishes[key];
+              return (
+                <li key={key}>
+                  <FoodPhoto src={dish.imageUrl} />
+                  <div><b>{dish.name}</b><span>{fmtMoney(dish.priceCents * qty)}</span></div>
+                  {stepper(dish)}
+                </li>
+              );
+            })}</ul>
+            <footer>
+              <b>小计 {fmtMoney(cartTotal)}</b>
+              <button className="fl-btn fl-btn-primary" type="button" onClick={goCheckout}>去结算</button>
+            </footer>
+          </Sheet>
+        )}
       </div>
-      {previewImage ? (
-        <div className="fl-img-viewer" role="dialog" aria-modal="true" onClick={() => setPreviewImage('')}>
-          <button
-            type="button"
-            className="fl-img-viewer-close"
-            aria-label="关闭"
-            onClick={() => setPreviewImage('')}
-          >
-            <Icon name="x" size={22} />
-          </button>
-          <img src={previewImage} alt="评价大图" onClick={(e) => e.stopPropagation()} />
-        </div>
-      ) : null}
+      {previewImage && (
+        <Sheet title="评价大图" className="photo-preview" onClose={() => setPreviewImage('')}>
+          <img src={previewImage} alt="评价大图" />
+        </Sheet>
+      )}
     </>
   );
 }

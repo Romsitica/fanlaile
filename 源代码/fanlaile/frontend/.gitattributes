@@ -1,0 +1,3 @@
+# Keep Vite's four HTML entries and inline SVG assets stable on Windows / Linux.
+*.html text eol=lf
+*.svg text eol=lf

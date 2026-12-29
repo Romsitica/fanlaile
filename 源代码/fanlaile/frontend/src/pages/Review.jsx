@@ -4,6 +4,8 @@ import { api, uploadFile } from '../api';
 import { Icon } from '../icons';
 import { UserTop, useToast } from '../ui';
 import { fmtMoney } from '../utils';
+import { useAsk } from '../design/ActionDialog';
+import { FoodPhoto } from '../design/controls';
 
 const STAR_TEXT = ['', '非常差', '差', '一般', '满意', '非常满意'];
 const POSITIVE_TAGS = ['味道很好', '分量很足', '食材新鲜', '包装干净', '配送很快', '服务态度好', '性价比高'];
@@ -27,7 +29,15 @@ function StarInput({ label, value, onChange, size = 32 }) {
           {STAR_TEXT[value] || '请评分'}
         </b>
       </div>
-      <div className="fl-rate-stars" role="radiogroup" aria-label={label}>
+      <div className="fl-rate-stars" role="radiogroup" aria-label={label}
+        onKeyDown={(event) => {
+          const delta = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[event.key];
+          if (!delta) return;
+          event.preventDefault();
+          const next = Math.max(1, Math.min(5, (value || 1) + delta));
+          onChange(next);
+          event.currentTarget.querySelectorAll('button')[next - 1]?.focus();
+        }}>
         {[1, 2, 3, 4, 5].map((n) => (
           <button
             key={n}
@@ -37,6 +47,7 @@ function StarInput({ label, value, onChange, size = 32 }) {
             onClick={() => onChange(n)}
             aria-label={`${n} 星`}
             aria-checked={n === value}
+            tabIndex={n === (value || 1) ? 0 : -1}
             role="radio"
           >
             <Icon name="star" size={size} fill={n <= value ? 'currentColor' : 'none'} />
@@ -51,6 +62,7 @@ export default function Review() {
   const { orderId } = useParams();
   const nav = useNavigate();
   const toast = useToast();
+  const ask = useAsk();
   const [order, setOrder] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -140,7 +152,7 @@ export default function Review() {
 
   const submit = async (e) => {
     e.preventDefault();
-    if (saving) return;
+    if (saving || uploading) return;
     setSaving(true);
     try {
       await api.post('/orders/' + orderId + '/review', {
@@ -160,7 +172,7 @@ export default function Review() {
   };
 
   const removeReview = async () => {
-    if (!window.confirm('确定删除这条评价吗？删除后店铺评分将重新计算。')) return;
+    if (!await ask({ title: '确认删除评价？', description: '删除后将重新计算店铺评分。', danger: true, confirm: '删除评价' })) return;
     try {
       await api.post('/orders/' + orderId + '/review/delete');
       toast('评价已删除', 'ok');
@@ -214,6 +226,8 @@ export default function Review() {
         </Link>
 
         <div className="fl-card fl-review-order-card">
+          <div className="review-thumbs">{(order.items || []).slice(0, 4).map((item) =>
+            <FoodPhoto key={item.id} src={item.imageUrl} />)}</div>
           <div className="fl-list-head">
             <h1>{order.restaurantName}</h1>
             <span className="fl-tag fl-tag-muted">{order.orderNo}</span>
@@ -250,8 +264,8 @@ export default function Review() {
             <div className="fl-rate-divider" />
 
             <div className="fl-rev-editor">
-              <label className="fl-label">文字评价</label>
-              <textarea
+              <label htmlFor="opinion" className="fl-label">文字评价</label>
+              <textarea id="opinion"
                 className="fl-input fl-textarea"
                 rows={4}
                 maxLength={400}
@@ -267,7 +281,7 @@ export default function Review() {
                     key={tag}
                     type="button"
                     className={'fl-rev-quick-tag' + (selectedTags.includes(tag) ? ' is-active' : '')}
-                    onClick={() => toggleTag(tag)}
+                    aria-pressed={selectedTags.includes(tag)} onClick={() => toggleTag(tag)}
                   >
                     {tag}
                   </button>
@@ -302,7 +316,7 @@ export default function Review() {
                       type="button"
                       className="fl-rev-img-add"
                       onClick={() => fileRef.current && fileRef.current.click()}
-                      disabled={uploading}
+                      disabled={uploading || saving}
                     >
                       {uploading ? (
                         <span>上传中…</span>
@@ -349,7 +363,7 @@ export default function Review() {
               <span>提交后 AI 会自动分析评价情感与体验方面，并更新店铺口碑摘要；评价提交后仍可修改或删除。</span>
             </div>
 
-            <button type="submit" className="fl-btn fl-btn-primary fl-btn-block" disabled={saving}>
+            <button type="submit" className="fl-btn fl-btn-primary fl-btn-block" disabled={saving || uploading}>
               {saving ? '提交中…' : existing ? '保存修改' : '提交评价'}
             </button>
             {existing ? (

@@ -7,6 +7,10 @@ import Login from '../pages/Login.jsx';
 import Forgot from '../pages/Forgot.jsx';
 import Admin from '../pages/Admin.jsx';
 import '../styles.css';
+import '../design/base.css';
+import '../design/public.css';
+import '../design/desk.css';
+import '../design/admin.css';
 
 /* 管理员端独立页面：部署在 /fanlaile-admin/ 子区 */
 createRoot(document.getElementById('root')).render(

@@ -1,275 +1,277 @@
-import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
+import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../auth';
 import { api } from '../api';
-import { CAT_ICONS, Icon } from '../icons';
+import { Icon } from '../icons';
 import { UserTop, useToast } from '../ui';
+import { Blank, FoodPhoto } from '../design/controls';
+import { SaveShop } from '../design/saved';
+import burger from '../design/images/cut0.webp';
 
-/* 原型素材已嵌入服务器 /fanlaile/media/demo/（分类图标来自 Fluent Emoji） */
+const artwork = import.meta.glob('../design/images/e*.webp', {
+  import: 'default', eager: true,
+});
+const iconFor = (id) => artwork['../design/images/e' + id + '.webp'];
 const CATEGORY_ICONS = {
-  '': '/fanlaile/media/demo/icons/e18.webp',
-  中式快餐: '/fanlaile/media/demo/icons/e12.webp',
-  盖浇饭: '/fanlaile/media/demo/icons/e17.webp',
-  面食粉面: '/fanlaile/media/demo/icons/e1.webp',
-  炸鸡汉堡: '/fanlaile/media/demo/icons/e0.webp',
-  饮品甜品: '/fanlaile/media/demo/icons/e3.webp',
-  烧烤夜宵: '/fanlaile/media/demo/icons/e13.webp',
-  轻食沙拉: '/fanlaile/media/demo/icons/e5.webp',
-  甜品烘焙: '/fanlaile/media/demo/icons/e4.webp',
-  日料寿司: '/fanlaile/media/demo/icons/e7.webp',
-  饺子馄饨: '/fanlaile/media/demo/icons/e8.webp',
+  '': 18, 中式快餐: 12, 盖浇饭: 17, 面食粉面: 1, 炸鸡汉堡: 0, 饮品甜品: 3,
+  烧烤夜宵: 13, 轻食沙拉: 5, 甜品烘焙: 4, 日料寿司: 7, 饺子馄饨: 8,
 };
+const SORTS = [
+  ['personal', '为你推荐'], ['sales', '近30天销量'], ['rating', '评分优先'], ['count', '评价最多'],
+];
+
+function Hero({ categories, query, search, choose }) {
+  const [keyword, setKeyword] = useState(query);
+  const input = useRef(null);
+  useEffect(() => { setKeyword(query); }, [query]);
+
+  return (
+    <section className="market-hero">
+      <div className="feast" aria-hidden="true">
+        <i className="feast-sun" />
+        <svg viewBox="0 0 550 300" fill="none">
+          <g stroke="#fff7d9" strokeWidth="6" strokeLinecap="round">
+            <path d="M115 88l-17-19m39 4-7-26M93 110l-25-9M470 198l24-4m-16 25 23 8" />
+            <path d="M132 263C211 289 477 231 488 121" strokeWidth="2.5" strokeDasharray="4 10"/>
+          </g>
+          <path fill="#fff" d="M450 27q4 20 22 23-18 2-22 22-2-20-22-22 20-3 22-23zM35 158q3 15 16 17-13 2-16 17-2-15-16-17 14-2 16-17z"/>
+        </svg>
+        <img className="feast-side" src={iconFor(30)} alt="" />
+        <img className="feast-main" src={burger} alt="" fetchPriority="high" />
+        <img className="feast-cherry" src={iconFor(22)} alt="" />
+      </div>
+      <div className="market-pitch">
+        <h1>今天，吃点<span>好的！</span></h1>
+        <form className="market-search" role="search" onSubmit={(e) => { e.preventDefault(); search(keyword.trim()); input.current.blur(); }}>
+          <Icon name="search" size={22} />
+          <input ref={input} value={keyword} onChange={(e) => setKeyword(e.target.value)} maxLength={60}
+            placeholder="搜索店名、品类或店铺简介" aria-label="搜索店名、品类或店铺简介" enterKeyHint="search" />
+          {keyword && (
+            <button type="button" className="market-clear" aria-label="清空关键词"
+              onClick={() => { setKeyword(''); if (query) search(''); input.current.focus(); }}>
+              <Icon name="x" size={14} />
+            </button>
+          )}
+          <button type="submit" className="search-submit">搜索</button>
+        </form>
+        <div className="market-quick">
+          {categories.length > 0 && <span>想吃点</span>}
+          {categories.slice(0, 4).map((cat) => (
+            <button key={cat} type="button" onClick={() => { setKeyword(''); choose(cat); }}>{cat}</button>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function Categories({ list, value, onChange }) {
+  if (!list.length) return null;
+  return (
+    <nav aria-label="美食品类" className="market-types" data-count={list.length}>
+      {['', ...list].map((name, i) => (
+        <button key={name} type="button" aria-pressed={value === name}
+          onClick={(event) => {
+            onChange(value === name ? '' : name);
+            event.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+          }}>
+          <img src={iconFor(CATEGORY_ICONS[name] ?? [11, 14, 27][i % 3])} alt="" />
+          <span>{name || '全部美食'}</span>
+        </button>
+      ))}
+    </nav>
+  );
+}
+
+function ShopCard({ shop, index, from, selected, pending, onToggle }) {
+  return (
+    <article className="eatery">
+      <Link to={'/shops/' + shop.id} state={{ fromList: from }} className="eatery-link">
+        <div className="eatery-cover">
+          <FoodPhoto icon="store" src={shop.coverUrl || shop.logoUrl} eager={index < 4} />
+          {shop.category && <span>{shop.category}</span>}
+        </div>
+        <div className="eatery-copy">
+          <h3>{shop.name}</h3>
+          <div className="eatery-info">
+            <strong><Icon name="star" size={15} fill="currentColor" />
+              {shop.ratingCount ? Number(shop.ratingAvg).toFixed(1) : '暂无评分'}</strong>
+            {!!shop.ratingCount && <span>{shop.ratingCount} 条评价</span>}
+            {shop.businessHours && <span><Icon name="clock" size={14} />{shop.businessHours}</span>}
+          </div>
+          <p className="eatery-addr">
+            <Icon name="mapPin" size={14} /><span>{shop.address || '地址详见门店'}</span>
+          </p>
+          <div className="eatery-hint">
+            {shop.reason && <Icon name="sparkles" size={14} />}
+            <span title={shop.description}>{shop.reason || shop.description || shop.category}</span>
+            <b>进店<Icon name="chevronRight" size={14} /></b>
+          </div>
+        </div>
+      </Link>
+      <SaveShop shop={shop} selected={selected} pending={pending} onToggle={onToggle} />
+    </article>
+  );
+}
 
 export default function Home() {
+  const { user, ready } = useAuth();
   const toast = useToast();
-  const { user } = useAuth();
-  const [sort, setSort] = useState('personal');
+  const nav = useNavigate();
+  const location = useLocation();
+  const [params, setParams] = useSearchParams();
   const customer = user?.role === 'customer' ? user.id : null;
-  const mode = !customer && sort === 'favorites' ? 'personal' : sort;
+  const favorites = params.get('view') === 'saved';
+  const keyword = params.get('q') || '';
+  const category = params.get('category') || '';
+  const sort = SORTS.find(([key]) => key === params.get('sort'))?.[0] || 'personal';
+  const mode = favorites ? 'favorites' : sort === 'sales' ? 'sales' : 'personal';
   const [shops, setShops] = useState([]);
   const [categories, setCategories] = useState([]);
-  const [category, setCategory] = useState('');
-  const [keyword, setKeyword] = useState('');
-  const [query, setQuery] = useState({ category: '', keyword: '' });
+  const [saved, setSaved] = useState([]);
+  const [pending, setPending] = useState([]);
+  const [savingReady, setSavingReady] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [retry, setRetry] = useState(0);
+
+  function filter(changes) {
+    const next = new URLSearchParams(params);
+    Object.entries(changes).forEach(([name, value]) => {
+      if (value) next.set(name, value);
+      else next.delete(name);
+    });
+    setParams(next, { replace: true });
+  }
 
   useEffect(() => {
-    let alive = true;
+    if (!ready || (favorites && !customer)) return;
+    let live = true;
     setLoading(true);
-    const params = new URLSearchParams({ sort: mode });
-    if (query.category) params.set('category', query.category);
-    if (query.keyword) params.set('keyword', query.keyword);
-    api
-      .get('/shops?' + params.toString())
-      .then((res) => {
-        if (!alive) return;
-        setShops(res.shops || []);
-        setCategories(Array.from(new Set(res.categories || [])));
-      })
-      .catch((e) => toast(e.message, 'error'))
-      .finally(() => {
-        if (alive) setLoading(false);
-      });
-    return () => {
-      alive = false;
-    };
-  }, [query, toast, mode, customer]);
+    setError('');
+    const query = new URLSearchParams({ sort: mode });
+    if (keyword) query.set('keyword', keyword);
+    if (category) query.set('category', category);
+    api.get('/shops?' + query).then((res) => {
+      if (!live) return;
+      setShops(res.shops || []);
+      setCategories([...new Set(res.categories || [])]);
+    }).catch((err) => {
+      if (live) setError(err.message);
+    }).finally(() => {
+      if (live) setLoading(false);
+    });
+    return () => { live = false; };
+  }, [ready, customer, mode, favorites, keyword, category, retry]);
 
-  const doSearch = (e) => {
-    e.preventDefault();
-    setQuery({ category, keyword: keyword.trim() });
+  // 列表接口按排序返回推荐理由，没有逐店收藏标志。仅额外读取一次收藏集合，不逐店记录浏览。
+  useEffect(() => {
+    if (!customer || favorites) return;
+    let live = true;
+    setSavingReady(false);
+    api.get('/shops?sort=favorites').then((res) => {
+      if (live) {
+        setSaved((res.shops || []).map((shop) => shop.id));
+        setSavingReady(true);
+      }
+    }).catch(() => { if (live) toast('收藏状态暂时不可用，请进入店铺查看'); });
+    return () => { live = false; };
+  }, [customer, favorites, retry, toast]);
+
+  const toggle = async (shop, selected) => {
+    if (!customer) {
+      if (user) return toast('请使用食客账号收藏店铺');
+      nav('/login', { state: { returnTo: '/shops/' + shop.id } });
+      return;
+    }
+    setPending((list) => [...list, shop.id]);
+    try {
+      const { favorite } = await api.post('/shops/' + shop.id + '/interest', { favorite: !selected });
+      setSaved((ids) => favorite ? [...ids, shop.id] : ids.filter((id) => id !== shop.id));
+      if (!favorite && favorites) setShops((list) => list.filter((s) => s.id !== shop.id));
+      toast(favorite ? '已添加到我的收藏' : '已取消收藏', 'ok');
+    } catch (err) {
+      toast(err.message, 'error');
+    } finally {
+      setPending((list) => list.filter((id) => id !== shop.id));
+    }
   };
 
-  const pickCategory = (cat) => {
-    setCategory(cat);
-    setQuery({ category: cat, keyword: keyword.trim() });
-  };
-
-  const clearFilter = () => {
-    setKeyword('');
-    setCategory('');
-    setQuery({ category: '', keyword: '' });
-  };
-
-  const filtering = Boolean(query.keyword || category);
+  if (ready && favorites && !customer) {
+    return <Navigate to="/login" state={{ returnTo: '/?view=saved' }} replace />;
+  }
+  const displaying = [...shops];
+  if (sort === 'rating') displaying.sort((a, b) => b.ratingAvg - a.ratingAvg || b.ratingCount - a.ratingCount);
+  if (sort === 'count') displaying.sort((a, b) => b.ratingCount - a.ratingCount);
+  const filtering = keyword || category;
+  const title = favorites ? '我的收藏' : keyword ? '“' + keyword + '” 的搜索结果' : category || '附近好店';
 
   return (
     <>
-      <UserTop active="home" />
-      <div className="fl-page fl-page-wide fl-home">
-        <section className="fl-hero fl-home-hero">
-          <div className="fl-hero-text">
-            <span className="fl-hero-eyebrow">附近好味道，热乎送到家</span>
-            <h1>
-              今天想吃<span>什么？</span>
-            </h1>
-            <form className="fl-hero-search" onSubmit={doSearch}>
-              <Icon name="search" size={21} />
-              <input
-                value={keyword}
-                onChange={(e) => setKeyword(e.target.value)}
-                placeholder="搜索饭店名称、品类或招牌菜"
-                aria-label="搜索饭店或菜品"
-              />
-              {keyword ? (
-                <button type="button" className="fl-hero-clear" aria-label="清空" onClick={() => setKeyword('')}>
-                  <Icon name="x" size={16} />
-                </button>
-              ) : null}
-              <button type="submit" className="fl-btn fl-btn-primary">
-                搜索
-              </button>
-            </form>
-            {categories.length ? (
-              <div className="fl-hero-quick">
-                <span>热门搜索</span>
-                {categories.slice(0, 4).map((cat) => (
-                  <button
-                    key={cat}
-                    type="button"
-                    onClick={() => {
-                      setKeyword(cat);
-                      setCategory('');
-                      setQuery({ category: '', keyword: cat });
-                    }}
-                  >
-                    {cat}
-                  </button>
-                ))}
-              </div>
-            ) : null}
+      <UserTop active={favorites ? 'saved' : 'home'} />
+      <main className="market">
+        {!favorites && (
+          <>
+            <Hero categories={categories} query={keyword} search={(q) => filter({ q })}
+              choose={(cat) => filter({ category: cat, q: '' })} />
+            <Categories list={categories} value={category} onChange={(cat) => filter({ category: cat })} />
+          </>
+        )}
+        <div className="market-bar">
+          <div>
+            <h2>{title}</h2>
+            {!loading && !error && <span>{shops.length} 家</span>}
+            {filtering && <button className="fl-link-btn" onClick={() => filter({ q: '', category: '' })}>
+              清除筛选 <Icon name="x" size={14} />
+            </button>}
           </div>
-          <div className="fl-hero-art" aria-hidden="true">
-            <span className="fl-hero-ring" />
-            <img className="fl-hero-bowl2" src="/fanlaile/media/demo/hero/cut5.webp" alt="" />
-            <img className="fl-hero-bowl1" src="/fanlaile/media/demo/hero/cut6.webp" alt="" />
-            <img className="fl-hero-plate" src="/fanlaile/media/demo/hero/cut62.webp" alt="" />
-          </div>
-        </section>
-
-        <section className="fl-cat-bar">
-          <button
-            type="button"
-            className={'fl-cat-item' + (category === '' ? ' is-active' : '')}
-            onClick={() => pickCategory('')}
-          >
-            <span className="fl-cat-ico has-img">
-              <img className="fl-cat-img" src={CATEGORY_ICONS['']} alt="" />
-            </span>
-            <span>全部</span>
-          </button>
-          {categories.map((cat, idx) => (
-            <button
-              key={cat}
-              type="button"
-              className={'fl-cat-item' + (category === cat ? ' is-active' : '')}
-              onClick={() => pickCategory(cat)}
-            >
-              {CATEGORY_ICONS[cat] ? (
-                <span className="fl-cat-ico has-img">
-                  <img className="fl-cat-img" src={CATEGORY_ICONS[cat]} alt="" />
-                </span>
-              ) : (
-                <span className={'fl-cat-ico is-c' + (idx % 4)}>
-                  <Icon name={CAT_ICONS[idx % CAT_ICONS.length]} size={21} />
-                </span>
-              )}
-              <span>{cat}</span>
-            </button>
-          ))}
-        </section>
-
-        <div className="ai-sort" aria-label="商家排序">
-          {[['personal', '为你推荐'], ['sales', '近30天销量'], ...(customer ? [['favorites', '我的收藏']] : [])].map(([key, label]) => (
-            <button type="button" key={key} aria-pressed={mode === key} onClick={() => setSort(key)}>{label}</button>
-          ))}
-        </div>
-        <div className="fl-list-title">
-          <h2>
-            {query.keyword ? `“${query.keyword}” 的搜索结果` : category || '附近好店'}
-            {!filtering ? <em>共 {shops.length} 家</em> : null}
-          </h2>
-          {filtering ? (
-            <button type="button" className="fl-link-btn" onClick={clearFilter}>
-              查看全部 <Icon name="x" size={12} />
-            </button>
-          ) : null}
+          {favorites ? (
+            <Link className="fl-btn fl-btn-ghost fl-btn-sm" to="/">继续逛逛<Icon name="arrow" size={15} /></Link>
+          ) : (
+            <nav className="market-sort" aria-label="商家排序">
+              {SORTS.map(([key, label]) => (
+                <button type="button" key={key} aria-pressed={sort === key}
+                  onClick={() => filter({ sort: key === 'personal' ? '' : key })}>{label}</button>
+              ))}
+            </nav>
+          )}
         </div>
 
         {loading ? (
-          <div className="fl-card fl-loading-card">
-            <Icon name="clock" size={20} />
-            <span>正在加载饭店…</span>
-          </div>
-        ) : !shops.length && mode === 'favorites' ? (
-          <div className="fl-card fl-empty-card">
-            <h2>{filtering ? '收藏中没有匹配的店铺' : '还没有收藏店铺'}</h2>
-            <p>在店铺页点「收藏店铺」，下次就能在这里找到它。</p>
-            <button className="fl-btn fl-btn-primary" onClick={() => { clearFilter(); setSort('personal'); }}>去发现好店</button>
-          </div>
+          <section className="eatery-list" aria-label="正在加载店铺" aria-busy="true">
+            {Array.from({ length: 6 }, (_, i) => <div className="market-skeleton" key={i} />)}
+          </section>
+        ) : error ? (
+          <Blank icon="alert" title="店铺加载失败" text={error}>
+            <button className="fl-btn fl-btn-primary" onClick={() => setRetry((n) => n + 1)}>重新加载</button>
+          </Blank>
         ) : !shops.length ? (
-          <div className="fl-card fl-empty-card fl-empty-v2">
-            <span className="fl-empty-ico">
-              <Icon name="store" size={30} />
-            </span>
-            <h2>{filtering ? '没有匹配的饭店' : '暂时还没有已认证的饭店'}</h2>
-            <p className="fl-muted">
-              {filtering ? '换个关键词或分类试试，或返回查看全部饭店。' : '饭店入驻并通过平台审核后会出现在这里。'}
-            </p>
-            <div className="fl-actions" style={{ justifyContent: 'center' }}>
-              {filtering ? (
-                <button type="button" className="fl-btn fl-btn-primary" onClick={clearFilter}>
-                  查看全部饭店
-                </button>
-              ) : null}
-              <a className="fl-btn fl-btn-ghost" href="/fanlaile-merchant/apply">
-                我要开店
-              </a>
-              <a className="fl-btn fl-btn-ghost" href="/fanlaile-rider/apply">
-                成为骑手
-              </a>
-            </div>
-          </div>
+          <Blank icon={favorites ? 'heart' : 'store'}
+            title={filtering ? '没找到匹配的店铺' : favorites ? '还没有收藏店铺' : '暂时没有营业的店铺'}
+            text={filtering ? '换个关键词，或试试其他美食品类。' : favorites ? '点亮店铺旁的小心心，把爱吃的收藏在这里。' : '已认证的门店会出现在这里。'}>
+            {filtering || favorites ? (
+              <button className="fl-btn fl-btn-primary" onClick={() => setParams({})}>去发现好店</button>
+            ) : <a className="fl-btn fl-btn-primary" href="/fanlaile-merchant/apply">我要开店</a>}
+          </Blank>
         ) : (
-          <div className="fl-shop-grid">
-            {shops.map((shop) => (
-              <Link key={shop.id} to={'/shops/' + shop.id} className="fl-shop-card">
-                <div className="fl-shop-cover">
-                  {shop.coverUrl ? (
-                    <img src={shop.coverUrl} alt={shop.name} />
-                  ) : (
-                    <span className="fl-shop-cover-fallback">
-                      <Icon name="store" size={30} />
-                      {shop.name}
-                    </span>
-                  )}
-                  <span className="fl-shop-duration">
-                    <Icon name="clock" size={13} />
-                    {shop.businessHours || '营业时间以门店为准'}
-                  </span>
-                </div>
-                <div className="fl-shop-body">
-                  <div className="fl-shop-head">
-                    <h3>{shop.name}</h3>
-                    <p className="ai-why">{shop.reason}</p>
-                    <span className="fl-tag fl-tag-approved">已认证</span>
-                  </div>
-                  <div className="fl-shop-meta">
-                    <span className="fl-rating">
-                      <Icon name="star" size={15} fill="currentColor" />
-                      {shop.ratingCount ? shop.ratingAvg.toFixed(1) : '暂无评分'}
-                      {shop.ratingCount ? `（${shop.ratingCount}）` : ''}
-                    </span>
-                    <span className="fl-shop-dot">·</span>
-                    <span>{shop.category}</span>
-                  </div>
-                  <p className="fl-shop-addr">
-                    <Icon name="mapPin" size={14} />
-                    {shop.address}
-                  </p>
-                  {shop.description ? <p className="fl-shop-desc">{shop.description}</p> : null}
-                  <div className="fl-shop-foot">
-                    <span className="fl-deals">
-                      <span>在线点餐</span>
-                      <span>已认证饭店</span>
-                    </span>
-                    <span className="fl-go">
-                      进店看看 <Icon name="chevronRight" size={14} />
-                    </span>
-                  </div>
-                </div>
-              </Link>
-            ))}
-          </div>
+          <section className="eatery-list" aria-label={title}>
+            {displaying.map((shop, index) => {
+              const selected = favorites || saved.includes(shop.id);
+              return (
+                <ShopCard key={shop.id} shop={shop} index={index} from={'/' + location.search} selected={selected}
+                  pending={pending.includes(shop.id) || (!favorites && customer && !savingReady)}
+                  onToggle={() => toggle(shop, selected)} />
+              );
+            })}
+          </section>
         )}
-
         <footer className="fl-footer">
-          <span>饭来了 · 用户端</span>
-          <Link to="/register">食客实名注册</Link>
+          <span>饭来了 · 美食外卖</span>
+          {!user && <Link to="/register">食客注册</Link>}
           <a href="/fanlaile-merchant/apply">饭店入驻</a>
-          <a href="/fanlaile-rider/apply">骑手申请</a>
+          <a href="/fanlaile-rider/apply">成为骑手</a>
         </footer>
-      </div>
+      </main>
     </>
   );
 }

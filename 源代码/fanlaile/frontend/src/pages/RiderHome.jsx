@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { api } from '../api';
 import MapView from '../components/MapView';
 import { homeFor, useAuth } from '../auth';
@@ -7,6 +7,9 @@ import { getCurrentPosition } from '../geo';
 import { Icon } from '../icons';
 import { AppTop, EndLanding, useToast } from '../ui';
 import { fmtMoney } from '../utils';
+import { Blank } from '../design/controls';
+import { useAsk } from '../design/ActionDialog';
+import { Scene } from '../design/scenes';
 
 function riderRouteMarkers(route, routeData) {
   const list = [];
@@ -41,6 +44,62 @@ function riderRouteLines(routeData) {
   return [];
 }
 
+function RoutePlan({ route }) {
+  const [open, setOpen] = useState(false);
+  const plan = route.route;
+  const warnings = route.warnings || [];
+  const next = plan.stops[0];
+  return (
+    <section className="route-plan">
+      <button type="button" className="route-overview" onClick={() => setOpen(!open)} aria-expanded={open}>
+        <i><Icon name="route" size={21} /></i>
+        <span>
+          <b>智能配送路线</b>
+          <span>{plan.stops.length} 站 · {plan.totalKm} km · 约 {plan.totalMinutes} 分钟</span>
+          {warnings.length > 0 && <strong>{warnings.length} 单超时预警</strong>}
+        </span>
+        <span className="route-next">下一站 · {next.action === 'pickup' ? '取餐' : '送达'} {next.label}</span>
+        <span className="route-action">{open ? '收起' : '查看地图'}<Icon name="chevronDown" size={16} /></span>
+      </button>
+      {open && (
+        <div className="route-content">
+          {warnings.length > 0 && (
+            <div className="fl-rider-warn">
+              <b>超时预警</b>
+              {warnings.map((w) => (
+                <p key={w.orderId}>
+                  {w.orderNo} · {w.riskText}（承诺 {w.promisedAt}，预计 {w.etaAt}
+                  {w.lateMinutes ? '，超时约 ' + w.lateMinutes + ' 分钟' : ''}）
+                </p>
+              ))}
+            </div>
+          )}
+          <div className="route-layout">
+            <MapView height={252}
+              fitKey={'rider-route-' + plan.stops.map((s) => s.orderId + ':' + s.action).join(',')}
+              markers={riderRouteMarkers(route, plan)} lines={riderRouteLines(plan)} />
+            <ol className="fl-route-steps" tabIndex={0} aria-label="配送顺序">
+              {plan.stops.map((step) => (
+                <li key={step.seq + '-' + step.action + '-' + step.orderId} className="fl-route-step">
+                  <span className={'fl-route-seq ' + (step.action === 'pickup' ? 'is-pick' : 'is-drop')}>{step.seq}</span>
+                  <div className="fl-route-step-body">
+                    <b>{step.action === 'pickup' ? '取餐' : '送达'} · {step.label}</b>
+                    <p className="fl-meta">{step.address}{step.waitMinutes ? ' · 预计等餐 ' + step.waitMinutes + ' 分钟' : ''}</p>
+                    <p className="fl-meta">订单 {step.orderNo} · 约 {step.arriveAt} 到达（本段 {step.legKm} km / {step.legMinutes} 分钟）</p>
+                  </div>
+                </li>
+              ))}
+            </ol>
+          </div>
+          <p className="fl-meta">
+            {plan.summary}{route.rider && !route.rider.positionFresh ? ' · 位置待更新，起点按商家位置估算' : ''}
+          </p>
+        </div>
+      )}
+    </section>
+  );
+}
+
 const STATUS_TIP = {
   pending: '申请已提交，平台管理员正在审核。通过后由平台为你指派配送订单。',
   rejected: '申请未通过，请根据驳回原因修改资料后联系平台重新审核。',
@@ -54,111 +113,135 @@ const TABS = [
 ];
 
 const RIDER_FEATURES = [
-  { icon: 'bike', title: '在线接单', desc: '切换在线状态，等待平台指派配送订单' },
-  { icon: 'bag', title: '待取餐任务', desc: '查看取餐门店、订单菜品与顾客备注' },
+  { icon: 'bike', title: '在线接单', panel: 'ready', desc: '切换在线状态，等待平台指派配送订单' },
+  { icon: 'bag', title: '待取餐任务', panel: 'ready', desc: '查看取餐门店、订单菜品与顾客备注' },
   { icon: 'truck', title: '配送中', desc: '确认送达、上报位置与异常反馈' },
-  { icon: 'route', title: '配送路线', desc: 'AI 预计送达时间与多单配送顺序建议' },
-  { icon: 'history', title: '历史订单', desc: '查看已送达与已完成的配送记录' },
+  { icon: 'route', title: '配送路线', panel: 'delivering', desc: 'AI 预计送达时间与多单配送顺序建议' },
+  { icon: 'history', title: '历史订单', panel: 'done', desc: '查看已送达与已完成的配送记录' },
 ];
 
 export default function RiderHome() {
   const nav = useNavigate();
   const toast = useToast();
+  const ask = useAsk();
   const { user, ready, rider, refresh, logout } = useAuth();
   const [onlineBusy, setOnlineBusy] = useState(false);
-  const [tab, setTab] = useState('ready');
-  const [orders, setOrders] = useState([]);
-  const [loading, setLoading] = useState(false);
+  const { hash } = useLocation();
+  const tab = TABS.find(([key]) => '#' + key === hash)?.[0] || TABS[0][0];
+  const setTab = (key) => nav('/#' + key);
+  const [active, setActive] = useState([]);
+  const [history, setHistory] = useState([]);
+  const [limit, setLimit] = useState(10);
+  const [loading, setLoading] = useState(true);
+  const [pending, setPending] = useState(null);
+  const [locating, setLocating] = useState(false);
+  const [error, setError] = useState('');
   const [tick, setTick] = useState(0);
   const [route, setRoute] = useState(null);
-  const [autoLoc, setAutoLoc] = useState(true);
+  const [routeUnavailable, setRouteUnavailable] = useState(false);
+  const [autoLoc, setAutoLoc] = useState(() => sessionStorage.getItem('fl-rider-tracking') !== 'off');
   const [locState, setLocState] = useState({ lastAt: '', error: '' });
-  const routeRef = useRef(null);
-  routeRef.current = route;
+  const approved = user?.role === 'rider' && rider?.status === 'approved';
+  const done = tab === 'done';
+  const activeRef = useRef([]);
+  activeRef.current = active;
+  const tracking = approved && autoLoc && Boolean(rider.online || active.length);
 
+  const toggleTracking = () => {
+    sessionStorage.setItem('fl-rider-tracking', autoLoc ? 'off' : 'on');
+    setAutoLoc(!autoLoc);
+    setLocState((s) => ({ ...s, error: '' }));
+  };
+
+  // 合并路线接口同时返回进行中订单；路线暂不可用时回退到原有任务列表。
   useEffect(() => {
-    refresh();
-  }, [refresh]);
-
-  const approved = !!(rider && rider.status === 'approved');
-
-  useEffect(() => {
-    if (!approved) return undefined;
-    let alive = true;
-    setLoading(true);
-    api
-      .get('/rider/orders?tab=' + tab)
-      .then((res) => {
-        if (alive) setOrders(res.orders || []);
-      })
-      .catch((e) => toast(e.message, 'error'))
-      .finally(() => {
-        if (alive) setLoading(false);
-      });
-    return () => {
-      alive = false;
+    if (!approved) return;
+    let live = true;
+    let timer;
+    const load = async (initial) => {
+      if (initial) setLoading(true);
+      try {
+        if (!initial && document.hidden) return;
+        let result;
+        try {
+          result = await api.get('/rider/route');
+          if (!result.orders) throw new Error('暂无路线');
+        } catch {
+          if (!live) return;
+          result = await api.get('/rider/orders?tab=active');
+        }
+        if (!live) return;
+        setRoute(result.route ? result : null);
+        setRouteUnavailable(!result.route);
+        setActive(result.orders || []);
+        if (!done) setError('');
+      } catch (err) {
+        if (live && !done) setError(err.message);
+      } finally {
+        if (live) {
+          if (!done) setLoading(false);
+          timer = setTimeout(() => load(false), 15000);
+        }
+      }
     };
-  }, [approved, tab, tick, toast]);
+    load(true);
+    return () => { live = false; clearTimeout(timer); };
+  }, [approved, done, tick]);
 
+  useEffect(() => {
+    if (!approved || !done) return;
+    let live = true;
+    setLoading(true);
+    setError('');
+    api.get('/rider/orders?tab=done').then((data) => {
+      if (live) setHistory(data.orders || []);
+    }).catch((err) => {
+      if (live) setError(err.message);
+    }).finally(() => {
+      if (live) setLoading(false);
+    });
+    return () => { live = false; };
+  }, [approved, done, tick]);
+
+  const reload = () => setTick((n) => n + 1);
   const doLogout = async () => {
     await logout();
     nav('/login', { replace: true });
   };
 
-  // 骑手合并配送路线（AI 规划：取餐/送达顺序、路网折线、每单 ETA）
-  useEffect(() => {
-    if (!approved) return undefined;
-    let alive = true;
-    const loadRoute = () => {
-      api
-        .get('/rider/route')
-        .then((res) => {
-          if (alive) setRoute(res);
-        })
-        .catch(() => {});
-    };
-    loadRoute();
-    const timer = setInterval(() => {
-      if (document.visibilityState !== 'hidden') loadRoute();
-    }, 15000);
-    return () => {
-      alive = false;
-      clearInterval(timer);
-    };
-  }, [approved, tick]);
-
-  const reportPosition = async (orderId) => {
+  const reportPosition = async (orderId, stopped = () => false) => {
     try {
       const pos = await getCurrentPosition();
+      if (stopped()) return;
       await api.post('/rider/location', { lat: pos.lat, lng: pos.lng, orderId: orderId || undefined });
+      if (stopped()) return;
       const now = new Date();
-      const timeText = [now.getHours(), now.getMinutes(), now.getSeconds()]
-        .map((n) => String(n).padStart(2, '0'))
-        .join(':');
-      setLocState({ lastAt: timeText, error: '' });
-      return true;
-    } catch (e) {
-      setLocState((s) => ({ ...s, error: e.message || '定位失败' }));
-      return false;
+      const lastAt = [now.getHours(), now.getMinutes(), now.getSeconds()]
+        .map((n) => String(n).padStart(2, '0')).join(':');
+      setLocState({ lastAt, error: '' });
+    } catch (err) {
+      if (stopped()) return;
+      setLocState((s) => ({ ...s, error: err.message || '定位失败' }));
+      return err.message || '定位失败';
     }
   };
 
-  // 在线/配送期间自动上报位置（20 秒一次，页面隐藏时暂停）
+  // 只在骑手在线或仍有配送任务、且页面可见时自动上报。
   useEffect(() => {
-    if (!approved || !autoLoc) return undefined;
-    const pickOrderId = () => {
-      const acts = (routeRef.current && routeRef.current.orders) || [];
-      const target = acts.find((o) => o.status === 'delivering') || acts.find((o) => o.status === 'ready');
-      return target ? target.id : undefined;
-    };
-    const run = () => {
-      if (document.visibilityState !== 'hidden') reportPosition(pickOrderId());
-    };
+    if (!tracking) return;
+    let stopped = false;
+    let timer;
+    async function run() {
+      if (!document.hidden) {
+        const tasks = activeRef.current;
+        const target = tasks.find((o) => o.status === 'delivering') || tasks[0];
+        await reportPosition(target?.id, () => stopped || document.hidden);
+      }
+      if (!stopped) timer = setTimeout(run, 20000);
+    }
     run();
-    const timer = setInterval(run, 20000);
-    return () => clearInterval(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [approved, autoLoc]);
+    return () => { stopped = true; clearTimeout(timer); };
+  }, [tracking]);
 
   const toggleOnline = async () => {
     if (onlineBusy || !rider) return;
@@ -174,44 +257,55 @@ export default function RiderHome() {
     }
   };
 
-  const pickup = async (order) => {
+  const advance = async (order) => {
+    const delivering = order.status === 'delivering';
+    const cash = order.payMethod === 'cash' && order.payStatus !== 'paid';
+    const answer = await ask({
+      title: delivering ? '确认已送达？' : '确认已取餐？',
+      description: delivering ? '请核对送达地址：' + order.addressText : '请与门店核对订单：' + order.orderNo,
+      extra: cash && delivering ? <p className="cash-alert">本单为货到付款，请先确认代收 {fmtMoney(order.totalCents)}。</p> : null,
+      label: delivering ? '送达备注' : undefined,
+      placeholder: '如：已交给收货人',
+      required: false,
+      confirm: delivering ? '确认送达' : '开始配送',
+    });
+    if (!answer || pending) return;
+    setPending(order.id);
     try {
-      await api.post('/rider/orders/' + order.id + '/pickup');
-      toast('已取餐，开始配送', 'ok');
-      setTick((t) => t + 1);
-    } catch (e) {
-      toast(e.message, 'error');
-    }
-  };
-
-  const markDelivered = async (order) => {
-    try {
-      await api.post('/rider/orders/' + order.id + '/delivered', {});
-      toast('已送达', 'ok');
-      setTick((t) => t + 1);
-    } catch (e) {
-      toast(e.message, 'error');
+      await api.post('/rider/orders/' + order.id + (delivering ? '/delivered' : '/pickup'),
+        delivering ? { note: answer.value } : {});
+      toast(delivering ? '已确认送达' : '已取餐，开始配送', 'ok');
+      if (!delivering) setTab('delivering');
+      reload();
+    } catch (err) {
+      toast(err.message, 'error');
+    } finally {
+      setPending(null);
     }
   };
 
   const reportLocation = async (order) => {
-    toast('正在获取定位…', 'info');
-    const ok = await reportPosition(order ? order.id : undefined);
-    if (ok) {
+    if (locating) return;
+    setLocating(true);
+    const message = await reportPosition(order?.id);
+    setLocating(false);
+    if (message) toast(message, 'error');
+    else {
       toast('位置已上报', 'ok');
-      setTick((t) => t + 1);
-    } else {
-      toast(locState.error || '定位失败，请检查浏览器定位权限', 'error');
+      reload();
     }
   };
 
   const reportIssue = async (order) => {
-    const desc = window.prompt('请描述异常（如：联系不上用户、地址错误、餐品洒漏）');
-    if (desc === null) return;
+    const answer = await ask({
+      title: '提报配送异常', description: order.orderNo, label: '异常描述',
+      placeholder: '如：联系不上顾客、地址错误、餐品洒漏', confirm: '提交异常',
+    });
+    if (!answer) return;
     try {
       await api.post('/orders/' + order.id + '/issue', {
         issueType: 'rider_abnormal',
-        description: desc.trim(),
+        description: answer.value,
       });
       toast('异常已提报，平台会尽快处理', 'ok');
     } catch (e) {
@@ -223,15 +317,12 @@ export default function RiderHome() {
     return <div className="fl-loading">正在加载…</div>;
   }
   if (!user) {
-    return <EndLanding endKey="rider" features={RIDER_FEATURES} />;
+    return <EndLanding endKey="rider" features={RIDER_FEATURES} tabs={TABS} />;
   }
   if (user.role !== 'rider') {
     window.location.replace(homeFor(user));
     return <div className="fl-loading">正在前往对应端…</div>;
   }
-
-  const routeData = route && route.route ? route.route : null;
-  const routeWarnings = (route && route.warnings) || [];
 
   if (!approved) {
     return (
@@ -282,278 +373,161 @@ export default function RiderHome() {
     );
   }
 
+  const orders = done ? history : active.filter((order) => order.status === tab);
+  const online = rider.online;
+
   return (
-    <div className="fl-shell">
-      <AppTop
-        role="骑手工作台"
-        right={
-          <>
-            <button
-              type="button"
-              className={'fl-toggle' + (rider.online ? ' on' : '')}
-              onClick={toggleOnline}
-              disabled={onlineBusy}
-            >
-              <i />
-              <span>{onlineBusy ? '切换中…' : rider.online ? '在线接单' : '离线休息'}</span>
-            </button>
-            <span className="fl-user-chip">
-              <span className="fl-avatar">{(rider.realName || '骑').slice(0, 1)}</span>
-              {rider.realName}
-            </span>
-            <button type="button" className="fl-btn fl-btn-ghost fl-btn-sm" onClick={doLogout}>
-              退出
-            </button>
-          </>
-        }
-      />
-      <div className="fl-page fl-rider-page">
-        <div className="fl-rider-head">
-          <span className="fl-rider-avatar">{(rider.realName || '骑').slice(0, 1)}</span>
-          <div className="fl-rider-info">
-            <h2>
-              {rider.realName}
-              <span className={'fl-tag ' + (rider.online ? 'fl-tag-approved' : 'fl-tag-muted')}>
-                {rider.online ? '在线接单' : '离线休息'}
-              </span>
-            </h2>
-            <p className="fl-meta">
-              <Icon name="phone" size={14} /> {user.phone} · {rider.vehicleType} · 平台指派「待取餐」订单后到店取餐
+    <>
+      <AppTop role="骑手工作台" right={
+        <>
+          <span className="fl-user-chip"><span className="fl-avatar">{rider.realName?.[0] || '骑'}</span>{rider.realName}</span>
+          <button type="button" className="fl-btn fl-btn-ghost fl-btn-sm" onClick={doLogout}>
+            <Icon name="exit" size={16} />退出
+          </button>
+        </>
+      } />
+      <main className="dispatch">
+        <section className={'rider-banner' + (online ? '' : ' is-offline')}>
+          <Scene role="rider" />
+          <div>
+            <div className="rider-top">
+              <h1>{rider.realName || user.nickname}</h1>
+              <button type="button" role="switch" aria-checked={online} aria-label="在线接单"
+                disabled={onlineBusy} onClick={toggleOnline} className="availability">
+                <i />{onlineBusy ? '切换中' : online ? '在线接单' : '离线休息'}
+              </button>
+            </div>
+            <p>
+              <span><Icon name="bike" size={17} />{rider.vehicleType || '骑手'}</span>
+              {rider.ratingAvg > 0 && <span><Icon name="star" size={15} fill="currentColor" />{Number(rider.ratingAvg).toFixed(1)}</span>}
+              <span>{user.phone}</span>
             </p>
+            <div className="dispatch-tools">
+              <button type="button" disabled={locating} onClick={() => reportLocation(null)}>
+                <Icon name="pin" size={17} />{locating ? '定位中…' : '上报当前位置'}
+              </button>
+              <button type="button" onClick={reload} disabled={loading}>
+                <Icon name="refresh" size={16} />刷新任务
+              </button>
+            </div>
           </div>
-          <div className="fl-rider-tools">
-            <button type="button" className="fl-btn fl-btn-ghost fl-btn-sm" onClick={() => reportLocation(null)}>
-              <Icon name="mapPin" size={15} /> 上报当前位置
-            </button>
-            <button type="button" className="fl-btn fl-btn-ghost fl-btn-sm" onClick={() => setTick((t) => t + 1)}>
-              <Icon name="refresh" size={15} /> 刷新任务
-            </button>
-          </div>
-        </div>
+        </section>
 
         <div className="fl-loc-bar">
-          <span
-            className={
-              'fl-loc-dot' + (locState.error ? ' is-err' : locState.lastAt ? ' is-ok' : '')
-            }
-          />
+          <span className={'fl-loc-dot' + (locState.error ? ' is-err' : locState.lastAt ? ' is-ok' : '')} />
           <span className="fl-loc-text">
-            {locState.error
-              ? `定位受限：${locState.error}`
-              : locState.lastAt
-                ? `定位已开启 · 最近上报 ${locState.lastAt}（每 20 秒自动上报）`
-                : '正在请求定位权限并获取当前位置…'}
+            {locState.error || (
+              tracking ? (locState.lastAt ? '最近上报 ' + locState.lastAt + ' · 每 20 秒更新' : '正在获取当前位置…')
+                : autoLoc ? '离线休息，自动定位已暂停'
+                : '自动定位已关闭' + (locState.lastAt ? ' · 最近上报 ' + locState.lastAt : '')
+            )}
           </span>
-          <button
-            type="button"
-            className={'fl-toggle' + (autoLoc ? ' on' : '')}
-            onClick={() => setAutoLoc((v) => !v)}
-          >
-            <i />
-            <span>{autoLoc ? '自动上报开' : '自动上报关'}</span>
-          </button>
-          <button
-            type="button"
-            className="fl-btn fl-btn-ghost fl-btn-sm"
-            onClick={() => reportLocation(null)}
-          >
-            <Icon name="mapPin" size={14} /> 立即上报
+          <button type="button" role="switch" aria-checked={autoLoc} aria-label="自动上报位置"
+            className={'fl-toggle' + (autoLoc ? ' on' : '')} onClick={toggleTracking}>
+            <i />自动上报
           </button>
         </div>
+        {!done && route?.route?.stops?.length > 0 && <RoutePlan route={route} />}
+        {!done && routeUnavailable && active.length > 0 && (
+          <p className="fl-muted">路线暂不可用，仍可按下方订单地址取送。请稍后刷新任务。</p>
+        )}
 
-        {routeData && routeData.stops && routeData.stops.length ? (
-          <div className="fl-card fl-rider-route-card">
-            <div className="fl-list-head">
-              <h3 className="fl-sub-title fl-sub-title-inline">
-                <Icon name="route" size={18} /> 智能配送路线（AI 规划）
-              </h3>
-              <span className="fl-tag fl-tag-orange">
-                共 {routeData.totalKm} km · 约 {routeData.totalMinutes} 分钟
-              </span>
-            </div>
-            {routeWarnings.length ? (
-              <div className="fl-rider-warn">
-                <b>超时预警</b>
-                {routeWarnings.map((w) => (
-                  <p key={w.orderId}>
-                    订单 {w.orderNo}：{w.riskText}（承诺 {w.promisedAt}，预计 {w.etaAt}
-                    {w.lateMinutes ? `，已超时约 ${w.lateMinutes} 分钟` : ''}）
-                  </p>
-                ))}
-              </div>
-            ) : null}
-            <MapView
-              height={252}
-              fitKey={
-                'rider-route-' +
-                routeData.stops.map((s) => `${s.orderId}:${s.action}`).join(',')
-              }
-              markers={riderRouteMarkers(route, routeData)}
-              lines={riderRouteLines(routeData)}
-            />
-            <div className="fl-route-steps">
-              {routeData.stops.map((step) => (
-                <div
-                  key={`${step.seq}-${step.action}-${step.orderId}`}
-                  className="fl-route-step"
-                >
-                  <span
-                    className={
-                      'fl-route-seq ' + (step.action === 'pickup' ? 'is-pick' : 'is-drop')
-                    }
-                  >
-                    {step.seq}
-                  </span>
-                  <div className="fl-route-step-body">
-                    <b>
-                      {step.action === 'pickup' ? '取餐' : '送达'} · {step.label}
-                    </b>
-                    <p className="fl-meta">
-                      {step.address}
-                      {step.waitMinutes ? ` · 预计等待出餐 ${step.waitMinutes} 分钟` : ''}
-                    </p>
-                    <p className="fl-meta">
-                      订单 {step.orderNo} · 约 {step.arriveAt} 到达（本段 {step.legKm} km /{' '}
-                      {step.legMinutes} 分钟）
-                    </p>
-                  </div>
-                </div>
-              ))}
-            </div>
-            <p className="fl-meta">
-              {routeData.summary}
-              {route && route.rider && !route.rider.positionFresh
-                ? ' · 骑手位置待更新，起点按商家位置估算'
-                : ''}
-            </p>
-          </div>
-        ) : null}
-
-        <div className="fl-seg-tabs">
+        <nav className="dispatch-tabs" aria-label="配送任务">
           {TABS.map(([key, label]) => (
-            <button
-              key={key}
-              type="button"
-              className={tab === key ? 'is-active' : ''}
-              onClick={() => setTab(key)}
-            >
+            <button key={key} type="button" aria-pressed={tab === key}
+              onClick={() => { if (tab !== key) setTab(key); setLimit(10); }}>
               {label}
+              {key !== 'done' && !done && !error && !loading &&
+                <b>{active.filter((task) => task.status === key).length}</b>}
             </button>
           ))}
-        </div>
+        </nav>
 
         {loading ? (
-          <div className="fl-card fl-loading-card">
-            <Icon name="clock" size={20} />
-            <span>加载中…</span>
-          </div>
+          <div className="fl-loading" role="status">正在同步配送任务…</div>
+        ) : error ? (
+          <Blank title="任务同步失败" text={error} icon="alert">
+            <button type="button" className="fl-btn fl-btn-primary" onClick={reload}>重试</button>
+          </Blank>
         ) : !orders.length ? (
-          <div className="fl-card fl-empty-card fl-empty-v2">
-            <span className="fl-empty-ico">
-              <Icon name="bike" size={28} />
-            </span>
-            <h2>暂无订单</h2>
-            <p className="fl-muted">该状态下暂时没有指派给你的配送单。</p>
-          </div>
+          <Blank icon={done ? 'history' : 'bike'} title={done ? '暂无配送记录' : tab === 'ready' ? '暂无待取餐任务' : '暂无配送中的订单'}
+            text={done ? '完成配送后，订单会出现在这里。' : !online ? '当前处于离线状态，上线后可接收平台指派的订单。'
+              : tab === 'ready' ? '保持在线，等待平台指派新的订单。' : '确认取餐后可在这里跟进送达进度。'} />
         ) : (
-          <div className="fl-task-list">
-            {orders.map((order) => (
-              <div key={order.id} className="fl-card fl-task-card">
-                <div className="fl-list-head">
-                  <b>#{order.orderNo}</b>
-                  <span
-                    className={
-                      'fl-tag ' +
-                      (order.status === 'delivering'
-                        ? 'fl-tag-blue'
-                        : order.status === 'ready'
-                          ? 'fl-tag-pending'
-                          : 'fl-tag-approved')
-                    }
-                  >
-                    {order.statusText}
-                  </span>
-                </div>
-                {order.items && order.items.length ? (
-                  <div className="fl-order-items">
-                    {order.items.map((item) => (
-                      <span key={item.id} className="fl-order-item">
-                        {item.dishName} ×{item.quantity}
-                      </span>
-                    ))}
-                  </div>
-                ) : null}
-
-                <div className="fl-addr-block">
-                  <div className="fl-addr-row">
-                    <span className="fl-addr-badge is-pick">取</span>
-                    <div className="fl-addr-text">
-                      <b>{order.restaurantName}</b>
-                      <p className="fl-meta">
-                        {order.restaurantAddress}
-                        {order.restaurantPhone ? ` · 电话 ${order.restaurantPhone}` : ''}
-                      </p>
+          <>
+            <section className="dispatch-list">
+              {(done ? orders.slice(0, limit) : orders).map((order) => {
+                const cash = order.payMethod === 'cash' && order.payStatus !== 'paid';
+                const pickup = order.status === 'ready';
+                return (
+                  <article className="delivery-ticket" key={order.id} id={'stop-' + order.id} tabIndex={-1}>
+                    <header>
+                      <strong>
+                        <Icon name={done ? 'check' : 'clock'} size={18} />
+                        {done ? order.statusText : order.etaAt ? '预计 ' + order.etaAt + ' 送达' : order.statusText}
+                      </strong>
+                      {order.routeIndex ? <b>第 {order.routeIndex} / {order.routeTotal} 站</b> :
+                        <span>{done ? order.deliveredAt || '—' : order.statusText}</span>}
+                    </header>
+                    <div className="delivery-meta">
+                      <span>#{order.orderNo}</span>
+                      {!done && order.etaMinutes != null && <span>约 {order.etaMinutes} 分钟</span>}
                     </div>
-                  </div>
-                  <div className="fl-addr-row">
-                    <span className="fl-addr-badge">送</span>
-                    <div className="fl-addr-text">
-                      <b>{order.addressText}</b>
-                      <p className="fl-meta">
-                        {order.contactName} {order.contactPhone}
-                      </p>
+                    {!done && ['warning', 'overdue'].includes(order.risk) && (
+                      <div className="delivery-risk"><Icon name="alert" size={15} />{order.riskText} · 承诺 {order.promisedAt} 送达</div>
+                    )}
+                    <div className="delivery-points">
+                      <RoutePoint pickup title={order.restaurantName} sub={order.restaurantAddress} phone={order.restaurantPhone} />
+                      <RoutePoint title={order.addressText} sub={order.contactName} phone={order.contactPhone} />
                     </div>
-                  </div>
-                </div>
-
-                {order.etaText ? (
-                  <p className="fl-eta-line">
-                    <Icon name="clock" size={15} />
-                    <b>AI 预计：</b>
-                    {order.etaText}
-                  </p>
-                ) : null}
-                <p className="fl-meta">
-                  {order.payMethod === 'cash' && order.payStatus !== 'paid'
-                    ? `货到付款，需代收 ${fmtMoney(order.totalCents)}`
-                    : `已在线支付 ${fmtMoney(order.totalCents)}，无需收款`}
-                  {order.note ? ` · 备注：${order.note}` : ''}
-                </p>
-
-                {order.status === 'ready' ? (
-                  <div className="fl-actions fl-task-actions">
-                    <button type="button" className="fl-btn fl-btn-primary" onClick={() => pickup(order)}>
-                      <Icon name="bag" size={17} /> 已取餐，开始配送
-                    </button>
-                    <button type="button" className="fl-btn fl-btn-ghost fl-btn-sm" onClick={() => reportLocation(order)}>
-                      上报位置
-                    </button>
-                    <button type="button" className="fl-btn fl-btn-ghost fl-btn-sm" onClick={() => reportIssue(order)}>
-                      提报异常
-                    </button>
-                  </div>
-                ) : null}
-                {order.status === 'delivering' ? (
-                  <div className="fl-actions fl-task-actions">
-                    <button type="button" className="fl-btn fl-btn-primary" onClick={() => markDelivered(order)}>
-                      <Icon name="check" size={17} /> 已送达
-                    </button>
-                    <button type="button" className="fl-btn fl-btn-ghost fl-btn-sm" onClick={() => reportLocation(order)}>
-                      上报位置
-                    </button>
-                    <button type="button" className="fl-btn fl-btn-ghost fl-btn-sm" onClick={() => reportIssue(order)}>
-                      提报异常
-                    </button>
-                  </div>
-                ) : null}
-                {order.status === 'delivered' || order.status === 'settled' || order.status === 'reviewed' ? (
-                  <p className="fl-meta">送达时间：{order.deliveredAt || '—'}</p>
-                ) : null}
-              </div>
-            ))}
-          </div>
+                    <div className="package-line">
+                      <Icon name="bag" size={16} />
+                      <span>{order.items?.map((item) => item.dishName + ' ×' + item.quantity).join('、') || '暂无餐品明细'}</span>
+                    </div>
+                    {order.note && <p className="delivery-note">备注：{order.note}</p>}
+                    <p className={cash && !done ? 'cash-alert' : 'payment-note'}>
+                      <Icon name={cash ? 'money' : 'shield'} size={16} />
+                      {order.payMethod === 'cash' ?
+                        (cash && !done ? '货到付款 · 需代收 ' : '货到付款 · ') + fmtMoney(order.totalCents)
+                        : '已在线支付 ' + fmtMoney(order.totalCents) + ' · 无需收款'}
+                    </p>
+                    {!done && (
+                      <footer>
+                        <button type="button" onClick={() => reportLocation(order)} disabled={locating}>
+                          <Icon name="mapPin" size={16} />上报位置
+                        </button>
+                        <button type="button" onClick={() => reportIssue(order)}>
+                          <Icon name="alert" size={16} />提报异常
+                        </button>
+                        <button type="button" className="fl-btn fl-btn-primary" onClick={() => advance(order)} disabled={!!pending}>
+                          {pending === order.id ? '处理中…' : pickup ? '确认取餐' : '确认送达'}
+                          <Icon name={pickup ? 'arrow' : 'check'} size={18} />
+                        </button>
+                      </footer>
+                    )}
+                  </article>
+                );
+              })}
+            </section>
+            {done && history.length > limit && (
+              <button className="fl-btn fl-btn-ghost fl-btn-block" onClick={() => setLimit((n) => n + 10)}>查看更多配送记录</button>
+            )}
+          </>
         )}
+      </main>
+    </>
+  );
+}
+
+function RoutePoint({ title, sub, phone, pickup }) {
+  return (
+    <div>
+      <i>{pickup ? '取' : '送'}</i>
+      <div>
+        <h3>{title}</h3>
+        <p>{sub}{phone && (pickup ? ' · ' : ' ')}{phone}</p>
       </div>
+      {phone && <a href={'tel:' + phone} aria-label={pickup ? '联系商家' : '联系收货人'}><Icon name="phone" size={18} /></a>}
     </div>
   );
 }

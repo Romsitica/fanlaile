@@ -1,0 +1,21 @@
+菜品照片 · Unsplash (https://unsplash.com/license)
+分类图标 · Microsoft Fluent Emoji (MIT)
+cut 为对应编号的裁切版
+0   https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=850&q=82&fit=crop
+5   https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=850&q=82&fit=crop
+e0   https://raw.githubusercontent.com/microsoft/fluentui-emoji/main/assets/Hamburger/3D/hamburger_3d.png
+e1   https://raw.githubusercontent.com/microsoft/fluentui-emoji/main/assets/Steaming%20bowl/3D/steaming_bowl_3d.png
+e3   https://raw.githubusercontent.com/microsoft/fluentui-emoji/main/assets/Bubble%20tea/3D/bubble_tea_3d.png
+e4   https://raw.githubusercontent.com/microsoft/fluentui-emoji/main/assets/Shortcake/3D/shortcake_3d.png
+e5   https://raw.githubusercontent.com/microsoft/fluentui-emoji/main/assets/Green%20salad/3D/green_salad_3d.png
+e7   https://raw.githubusercontent.com/microsoft/fluentui-emoji/main/assets/Sushi/3D/sushi_3d.png
+e8   https://raw.githubusercontent.com/microsoft/fluentui-emoji/main/assets/Dumpling/3D/dumpling_3d.png
+e11   https://raw.githubusercontent.com/microsoft/fluentui-emoji/main/assets/Pot%20of%20food/3D/pot_of_food_3d.png
+e12   https://raw.githubusercontent.com/microsoft/fluentui-emoji/main/assets/Cooked%20rice/3D/cooked_rice_3d.png
+e13   https://raw.githubusercontent.com/microsoft/fluentui-emoji/main/assets/Meat%20on%20bone/3D/meat_on_bone_3d.png
+e14   https://raw.githubusercontent.com/microsoft/fluentui-emoji/main/assets/Croissant/3D/croissant_3d.png
+e17   https://raw.githubusercontent.com/microsoft/fluentui-emoji/main/assets/Curry%20rice/3D/curry_rice_3d.png
+e18   https://raw.githubusercontent.com/microsoft/fluentui-emoji/main/assets/Takeout%20box/3D/takeout_box_3d.png
+e22   https://raw.githubusercontent.com/microsoft/fluentui-emoji/main/assets/Cherries/3D/cherries_3d.png
+e27   https://raw.githubusercontent.com/microsoft/fluentui-emoji/main/assets/Cut%20of%20meat/3D/cut_of_meat_3d.png
+e30   https://raw.githubusercontent.com/microsoft/fluentui-emoji/main/assets/French%20fries/3D/french_fries_3d.png

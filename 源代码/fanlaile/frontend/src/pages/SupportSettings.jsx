@@ -1,9 +1,12 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api';
+import { useAsk } from '../design/ActionDialog';
+import { Icon } from '../icons';
 
 const path = '/admin/support/config';
 
 export default function SupportSettings() {
+  const ask = useAsk();
   const [config, setConfig] = useState(null);
   const [secret, setSecret] = useState('');
   const [busy, setBusy] = useState('');
@@ -21,7 +24,10 @@ export default function SupportSettings() {
 
   async function submit(action) {
     if (busy) return;
-    if (action === 'clear' && !window.confirm('删除管理员保存的密钥并停用远程识别？服务器环境变量不会被删除。')) return;
+    if (action === 'clear' && !await ask({
+      title: '确认清除密钥？', description: '删除管理员保存的密钥并停用远程识别。服务器环境变量不会被删除。',
+      danger: true, confirm: '确认清除',
+    })) return;
     setBusy(action);
     setNotice('');
     setError('');
@@ -45,8 +51,8 @@ export default function SupportSettings() {
   if (!config) return <p role="status">{error || '正在读取配置…'}</p>;
   const origin = { admin: '管理员已保存', env: '服务器环境变量', none: '未配置密钥' };
   return (
-    <section className="fl-panel">
-      <h2 className="fl-panel-title">饭小助 · 模型配置</h2>
+    <section className="fl-panel support-config">
+      <h2><Icon name="sparkles" size={20} />饭小助 · 模型配置</h2>
       <p className="fl-meta">DeepSeek 负责识别问题，订单和金额由平台核实。关闭后仍可使用本地知识库和人工工单。</p>
       <form className="fl-form" style={{maxWidth:620, marginTop:18}} onSubmit={e => {e.preventDefault(); submit('save');}}>
         <label className="fl-label">
@@ -73,7 +79,7 @@ export default function SupportSettings() {
           <input className="fl-input" type="number" min="3" max="30" required disabled={!!busy}
             value={config.timeout} onChange={e => edit({timeout:e.target.value})} />
         </label>
-        <div className="fl-card" style={{background:'#fff7ed',padding:16}}>
+        <div className="fl-card ai-profile">
           <b>固定身份 · 饭小助</b>
           <p style={{margin:'8px 0'}}>{config.identity}</p>
           <span className="fl-hint">身份问题由平台直接回答，切换模型不会改变自我介绍。</span>
