@@ -6110,3 +6110,14 @@ html {
     width: 100%;
   }
 }
+
+.ai-sort { display:flex; gap:8px; flex-wrap:wrap; margin:20px 0 8px }
+.ai-sort button { cursor:pointer; border:1px solid #e7dfd8; border-radius:18px; background:white; padding:8px 14px; font:inherit; font-size:14px; color:#574939 }
+.ai-sort button[aria-pressed=true] { background:#fff1df; color:#994009; border-color:#efba85; font-weight:600 }
+.ai-why { font-size:13px; color:#a24711; margin:6px 0 }
+.ai-breakdown { margin:12px 0; font-size:13px; overflow:auto }
+.ai-breakdown summary { cursor:pointer; font-weight:600; color:#963c0a; padding:8px 0 }
+.ai-breakdown table { width:100%; text-align:center; border-collapse:collapse; font-variant-numeric:tabular-nums }
+.ai-breakdown :is(td,th) { padding:7px 3px; border-bottom:1px solid #eee }
+.ai-breakdown thead { background:#fff5ea }
+.ai-breakdown p { margin:10px 0 }

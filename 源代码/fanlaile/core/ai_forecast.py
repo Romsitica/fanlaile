@@ -11,7 +11,9 @@ from datetime import datetime, timedelta
 from math import ceil
 
 from django.db.models import Sum
-from django.db.models.functions import TruncDate
+from django.db.models.functions import ExtractHour, TruncDate
+
+from .ai_recommend import meal
 
 from .auth import api, ok
 from .catalog import _shop_of
@@ -24,29 +26,49 @@ SAFETY_RATE = 0.1
 WEEKDAY_WEIGHT = 0.65
 
 
-def _predict_dish(hist, days, today, stock):
+def predict_slots(history, days, today):
+    """按餐段拟合，按余数分配整数份数，保持全天合计一致。"""
+    result = []
+    for offset in range(1, 8):
+        target = today + timedelta(days=offset)
+        same = [row for day, row in zip(days, history) if day.weekday() == target.weekday()]
+        raw = []
+        for slot in range(4):
+            weekday = sum(row[slot] for row in same) / len(same)
+            recent = sum(row[slot] for row in history[-7:]) / 7
+            raw.append(WEEKDAY_WEIGHT * weekday + (1 - WEEKDAY_WEIGHT) * recent)
+        counts = [int(x) for x in raw]
+        extra = round(sum(raw)) - sum(counts)
+        for idx in sorted(range(4), key=lambda i: raw[i] - counts[i], reverse=True)[:extra]:
+            counts[idx] += 1
+        result.append({"date": target.isoformat(), "qty": sum(counts), "slots": counts})
+    return result
+
+
+def errors(actual, predicted):
+    diff = [abs(a - p) for a, p in zip(actual, predicted)]
+    relative = [e / a for e, a in zip(diff, actual) if a]
+    return {"mae": round(sum(diff) / len(diff), 2),
+            "mape": round(100 * sum(relative) / len(relative), 1) if relative else None}
+
+
+def backtest(history, days):
+    if not any(map(sum, history[:28])):
+        return None
+    actual = list(map(sum, history[28:]))
+    model = predict_slots(history[:28], days[:28], days[27])
+    baseline = round(sum(map(sum, history[21:28])) / 7)
+    return {"model": errors(actual, [p["qty"] for p in model]),
+            "baseline": errors(actual, [baseline] * 7), "actual": actual,
+            "predicted": [p["qty"] for p in model], "mean": baseline}
+
+
+def _predict_dish(slots, days, today, stock):
+    hist = list(map(sum, slots))
     total = sum(hist)
     last7 = sum(hist[-7:])
     prev7 = sum(hist[-14:-7])
-    weekday_values = {w: [] for w in range(7)}
-    for index, qty in enumerate(hist):
-        weekday_values[days[index].weekday()].append(qty)
-    weekday_mean = {
-        w: (sum(values) / len(values) if values else None) for w, values in weekday_values.items()
-    }
-    level7 = last7 / 7.0
-
-    predictions = []
-    for offset in range(1, FORECAST_DAYS + 1):
-        target = today + timedelta(days=offset)
-        weekday_avg = weekday_mean.get(target.weekday())
-        if total == 0:
-            pred = 0.0
-        elif weekday_avg is None:
-            pred = level7
-        else:
-            pred = WEEKDAY_WEIGHT * weekday_avg + (1 - WEEKDAY_WEIGHT) * level7
-        predictions.append({"date": target.strftime("%Y-%m-%d"), "qty": max(0, int(round(pred)))})
+    predictions = predict_slots(slots, days, today)
     predicted7 = sum(p["qty"] for p in predictions)
     peak = max(predictions, key=lambda p: (p["qty"], p["date"])) if predictions else {"date": "", "qty": 0}
 
@@ -100,47 +122,49 @@ def _predict_dish(hist, days, today, stock):
 def merchant_forecast(request):
     """商家「智能备货」：各在售菜品的未来 7 天销量预测与建议备货量。"""
     shop = _shop_of(request, require_approved=False)
+    return ok(forecast=forecast_for(shop))
+
+
+def forecast_for(shop):
     now = datetime.now()
     today = now.date()
-    start = today - timedelta(days=HISTORY_DAYS - 1)
+    start = today - timedelta(days=HISTORY_DAYS + 7)
     dishes = list(shop.dishes.filter(status=Dish.STATUS_ON).order_by("id"))
     range_info = {
-        "from": start.strftime("%Y-%m-%d"),
-        "to": today.strftime("%Y-%m-%d"),
+        "from": (start + timedelta(days=7)).isoformat(),
+        "to": (today - timedelta(days=1)).isoformat(),
         "days": HISTORY_DAYS,
     }
     if not dishes:
-        return ok(
-            forecast={
-                "range": range_info,
-                "generatedAt": now.strftime("%Y-%m-%d %H:%M:%S"),
-                "restaurantName": shop.name,
-                "dishes": [],
-                "summary": {
-                    "totalPredicted7Days": 0,
-                    "totalSuggestedPrep": 0,
-                    "restockCount": 0,
-                    "risingCount": 0,
-                    "text": "暂无在售菜品",
-                },
-            }
-        )
+        return {
+            "range": range_info,
+            "generatedAt": now.strftime("%Y-%m-%d %H:%M:%S"),
+            "restaurantName": shop.name,
+            "dishes": [],
+            "summary": {
+                "totalPredicted7Days": 0,
+                "totalSuggestedPrep": 0,
+                "restockCount": 0,
+                "risingCount": 0,
+                "text": "暂无在售菜品",
+            },
+        }
 
     dish_by_id = {d.id: d for d in dishes}
     dish_by_name = {d.name: d for d in dishes}
-    days = [start + timedelta(days=offset) for offset in range(HISTORY_DAYS)]
+    days = [start + timedelta(days=offset) for offset in range(HISTORY_DAYS + 7)]
     day_index = {day: idx for idx, day in enumerate(days)}
-    series = {d.id: [0] * HISTORY_DAYS for d in dishes}
+    series = {d.id: [[0] * 4 for _ in days] for d in dishes}
 
     rows = (
         OrderItem.objects.filter(
             order__restaurant=shop,
             order__status__in=REVENUE_STATUSES,
             order__created_at__date__gte=start,
-            order__created_at__date__lte=today,
+            order__created_at__date__lt=today,
         )
-        .annotate(day=TruncDate("order__created_at"))
-        .values("day", "dish_id", "dish_name")
+        .annotate(day=TruncDate("order__created_at"), hour=ExtractHour("order__created_at"))
+        .values("day", "hour", "dish_id", "dish_name")
         .annotate(qty=Sum("quantity"))
     )
     for row in rows:
@@ -149,15 +173,17 @@ def merchant_forecast(request):
             dish = dish_by_name.get(row["dish_name"])
         idx = day_index.get(row["day"])
         if dish is not None and idx is not None:
-            series[dish.id][idx] += row["qty"] or 0
+            series[dish.id][idx][meal(row["hour"])] += row["qty"] or 0
 
     out = []
     for dish in dishes:
-        hist = series[dish.id]
-        result = _predict_dish(hist, days, today, dish.stock)
+        slots = series[dish.id]
+        hist = list(map(sum, slots))
+        result = _predict_dish(slots[7:], days[7:], today, dish.stock)
+        result["evaluation"] = backtest(slots, days)
         history = [
             {"date": days[idx].strftime("%Y-%m-%d"), "qty": hist[idx]}
-            for idx in range(HISTORY_DAYS - 14, HISTORY_DAYS)
+            for idx in range(len(days) - 14, len(days))
         ]
         out.append(
             {
@@ -175,22 +201,20 @@ def merchant_forecast(request):
     total_prep = sum(item["suggestedPrep"] for item in out)
     restock_count = sum(1 for item in out if item["suggestedPrep"] > 0 and item["predicted7Days"] > 0)
     rising_count = sum(1 for item in out if item["trend"] == "up")
-    if total_pred == 0:
+    if not any(any(map(sum, rows[7:])) for rows in series.values()):
         text = "近 28 天暂无销量数据，暂时无法给出预测，建议按日常经验少量备货"
     else:
         text = f"未来 7 天预计总销量 {total_pred} 份，{restock_count} 道菜建议提前备货，合计建议备货 {total_prep} 份"
-    return ok(
-        forecast={
-            "range": range_info,
-            "generatedAt": now.strftime("%Y-%m-%d %H:%M:%S"),
-            "restaurantName": shop.name,
-            "dishes": out,
-            "summary": {
-                "totalPredicted7Days": total_pred,
-                "totalSuggestedPrep": total_prep,
-                "restockCount": restock_count,
-                "risingCount": rising_count,
-                "text": text,
-            },
-        }
-    )
+    return {
+        "range": range_info,
+        "generatedAt": now.strftime("%Y-%m-%d %H:%M:%S"),
+        "restaurantName": shop.name,
+        "dishes": out,
+        "summary": {
+            "totalPredicted7Days": total_pred,
+            "totalSuggestedPrep": total_prep,
+            "restockCount": restock_count,
+            "risingCount": rising_count,
+            "text": text,
+        },
+    }

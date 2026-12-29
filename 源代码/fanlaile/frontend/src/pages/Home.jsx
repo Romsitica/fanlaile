@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { useAuth } from '../auth';
 import { api } from '../api';
 import { CAT_ICONS, Icon } from '../icons';
 import { UserTop, useToast } from '../ui';
@@ -21,6 +22,10 @@ const CATEGORY_ICONS = {
 
 export default function Home() {
   const toast = useToast();
+  const { user } = useAuth();
+  const [sort, setSort] = useState('personal');
+  const customer = user?.role === 'customer' ? user.id : null;
+  const mode = !customer && sort === 'favorites' ? 'personal' : sort;
   const [shops, setShops] = useState([]);
   const [categories, setCategories] = useState([]);
   const [category, setCategory] = useState('');
@@ -31,7 +36,7 @@ export default function Home() {
   useEffect(() => {
     let alive = true;
     setLoading(true);
-    const params = new URLSearchParams();
+    const params = new URLSearchParams({ sort: mode });
     if (query.category) params.set('category', query.category);
     if (query.keyword) params.set('keyword', query.keyword);
     api
@@ -48,7 +53,7 @@ export default function Home() {
     return () => {
       alive = false;
     };
-  }, [query, toast]);
+  }, [query, toast, mode, customer]);
 
   const doSearch = (e) => {
     e.preventDefault();
@@ -154,6 +159,11 @@ export default function Home() {
           ))}
         </section>
 
+        <div className="ai-sort" aria-label="商家排序">
+          {[['personal', '为你推荐'], ['sales', '近30天销量'], ...(customer ? [['favorites', '我的收藏']] : [])].map(([key, label]) => (
+            <button type="button" key={key} aria-pressed={mode === key} onClick={() => setSort(key)}>{label}</button>
+          ))}
+        </div>
         <div className="fl-list-title">
           <h2>
             {query.keyword ? `“${query.keyword}” 的搜索结果` : category || '附近好店'}
@@ -170,6 +180,12 @@ export default function Home() {
           <div className="fl-card fl-loading-card">
             <Icon name="clock" size={20} />
             <span>正在加载饭店…</span>
+          </div>
+        ) : !shops.length && mode === 'favorites' ? (
+          <div className="fl-card fl-empty-card">
+            <h2>{filtering ? '收藏中没有匹配的店铺' : '还没有收藏店铺'}</h2>
+            <p>在店铺页点「收藏店铺」，下次就能在这里找到它。</p>
+            <button className="fl-btn fl-btn-primary" onClick={() => { clearFilter(); setSort('personal'); }}>去发现好店</button>
           </div>
         ) : !shops.length ? (
           <div className="fl-card fl-empty-card fl-empty-v2">
@@ -215,6 +231,7 @@ export default function Home() {
                 <div className="fl-shop-body">
                   <div className="fl-shop-head">
                     <h3>{shop.name}</h3>
+                    <p className="ai-why">{shop.reason}</p>
                     <span className="fl-tag fl-tag-approved">已认证</span>
                   </div>
                   <div className="fl-shop-meta">

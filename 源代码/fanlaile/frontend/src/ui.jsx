@@ -3,6 +3,7 @@ import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { api } from './api';
 import { homeFor, useAuth } from './auth';
 import { END_MAP } from './ends';
+import Support from './Support';
 import { Icon } from './icons';
 
 /* ---------------------------------------------------------------- Toast */
@@ -20,6 +21,7 @@ export function ToastProvider({ children }) {
   return (
     <ToastContext.Provider value={push}>
       {children}
+      <Support />
       <div className="fl-toasts">
         {items.map((item) => (
           <div key={item.id} className={'fl-toast fl-toast-' + item.type}>

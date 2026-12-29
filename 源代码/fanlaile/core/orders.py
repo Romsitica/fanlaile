@@ -567,13 +567,7 @@ def admin_status(request, order_id):
 
 
 # ---------------------------------------------------------------- 退款 / 异常
-@api(methods=("POST",), auth=True, roles=("customer",))
-def request_refund(request, order_id):
-    data = body(request)
-    reason = need_str(data, "reason", max_length=255)
-    order = Order.objects.filter(id=order_id, user=request.user_obj).first()
-    if order is None:
-        raise ApiError("订单不存在", status=404)
+def check_refund(order):
     if order.status in (Order.STATUS_CREATED, Order.STATUS_CANCELLED):
         raise ApiError("当前订单状态无需申请退款")
     if order.status == Order.STATUS_REVIEWED:
@@ -582,6 +576,16 @@ def request_refund(request, order_id):
         raise ApiError("货到付款订单尚未付款，无需退款")
     if order.refunds.filter(status=Refund.STATUS_PENDING).exists():
         raise ApiError("已有待审核的退款申请，请耐心等待")
+
+
+@api(methods=("POST",), auth=True, roles=("customer",))
+def request_refund(request, order_id):
+    data = body(request)
+    reason = need_str(data, "reason", max_length=255)
+    order = Order.objects.filter(id=order_id, user=request.user_obj).first()
+    if order is None:
+        raise ApiError("订单不存在", status=404)
+    check_refund(order)
     refund = Refund.objects.create(
         order=order,
         amount_cents=order.total_cents,

@@ -17,10 +17,18 @@ from core import (
     merchant,
     orders,
     reviews,
+    support,
+    support_config,
     views,
 )
 
 urlpatterns = [
+    path("fanlaile/api/admin/support/config", support_config.configure),
+    path("fanlaile/api/admin/support/config/test", support_config.probe),
+    path("fanlaile/api/support", support.chat),
+    path("fanlaile/api/support/<int:pk>", support.action),
+    path("fanlaile/api/admin/support", support.queue),
+    path("fanlaile/api/admin/support/<int:pk>", support.handle),
     path("fanlaile/api/health", views.health),
     path("fanlaile/api/config", views.config),
 
@@ -63,6 +71,7 @@ urlpatterns = [
     # 食客浏览：店铺与菜单（公开）
     path("fanlaile/api/shops", catalog.shop_list),
     path("fanlaile/api/shops/<int:shop_id>", catalog.shop_detail),
+    path("fanlaile/api/shops/<int:shop_id>/interest", ai_recommend.interest),
     path("fanlaile/api/shops/<int:shop_id>/recommend", ai_recommend.shop_recommend),
 
     # 订单与收款

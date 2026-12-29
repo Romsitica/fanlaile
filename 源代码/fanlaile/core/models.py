@@ -841,3 +841,38 @@ class Review(models.Model):
             "createdAt": self.created_at.strftime("%Y-%m-%d %H:%M:%S") if self.created_at else "",
             "updatedAt": self.updated_at.strftime("%Y-%m-%d %H:%M:%S") if self.updated_at else "",
         }
+
+
+class ShopInterest(models.Model):
+    user = models.ForeignKey(User, on_delete=models.CASCADE)
+    restaurant = models.ForeignKey(Restaurant, on_delete=models.CASCADE)
+    favorite = models.BooleanField(default=False)
+    last_view = models.DateTimeField(null=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["user", "restaurant"], name="unique_shop_interest")
+        ]
+
+
+class SupportTurn(models.Model):
+    user = models.ForeignKey(User, on_delete=models.CASCADE)
+    order = models.ForeignKey(Order, null=True, on_delete=models.SET_NULL)
+    question = models.CharField(max_length=500)
+    answer = models.TextField()
+    source = models.CharField(max_length=64)
+    helpful = models.BooleanField(null=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    # 每条问答最多对应一张工单，空状态表示尚未转人工。
+    ticket = models.CharField(max_length=12, blank=True, db_index=True)
+    reply = models.TextField(blank=True)
+    replied_at = models.DateTimeField(null=True)
+    agent = models.ForeignKey(User, null=True, on_delete=models.SET_NULL, related_name="+")
+
+
+class SupportConfig(models.Model):
+    enabled = models.BooleanField(default=False)
+    model = models.CharField(max_length=80, default="deepseek-flash")
+    timeout = models.PositiveSmallIntegerField(default=8)
+    encrypted_key = models.TextField(blank=True)
+    updated_at = models.DateTimeField(auto_now=True)

@@ -365,7 +365,8 @@ def shop_list(request):
         .order_by("-shop_count", "category")
     )
     all_cats = list(dict.fromkeys(row["category"] for row in cat_rows))
-    return ok(shops=[r.to_dict() for r in qs[:100]], categories=all_cats)
+    from .ai_recommend import rank_shops
+    return ok(shops=rank_shops(request, qs), categories=all_cats)
 
 
 @api(methods=("GET",))

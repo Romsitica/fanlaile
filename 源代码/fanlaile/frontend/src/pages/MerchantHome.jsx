@@ -1509,6 +1509,22 @@ function ForecastPanel({ toast }) {
                 </div>
                 <p className="fl-meta">{dish.reason}</p>
 
+                <details className="ai-breakdown">
+                  <summary>分餐段备货与预测回测</summary>
+                  <p className="fl-meta">按下单时间划分，单位为份。早餐 0–10 时，午餐 10–15 时，晚餐 15–21 时，夜宵 21–24 时。</p>
+                  <table>
+                    <thead><tr>{['日期','早餐','午餐','晚餐','夜宵','合计'].map(x => <th key={x}>{x}</th>)}</tr></thead>
+                    <tbody>{preds.map(p => <tr key={p.date}><th>{p.date.slice(5)}</th>
+                      {p.slots?.map((n,i) => <td key={i}>{n}</td>)}<td>{p.qty}</td></tr>)}</tbody>
+                  </table>
+                  {dish.evaluation ? <>
+                    <p className="fl-meta">最近七个完整日回测 · 误差越小越好。实际销量为零的日期不计入 MAPE。</p>
+                    <table><thead><tr><th>方法</th><th>MAE（份）</th><th>MAPE</th></tr></thead>
+                      <tbody>{[['星期加权',dish.evaluation.model],['七日均值',dish.evaluation.baseline]].map(([name,m]) =>
+                        <tr key={name}><th>{name}</th><td>{m.mae}</td><td>{m.mape == null ? '—' : m.mape + '%'}</td></tr>)}</tbody>
+                    </table>
+                  </> : <p className="fl-meta">回测训练期暂无成交记录，暂不计算误差。</p>}
+                </details>
                 <div className="fl-fc-charts">
                   <div className="fl-fc-chart">
                     <span className="fl-fc-label">近 14 天销量</span>

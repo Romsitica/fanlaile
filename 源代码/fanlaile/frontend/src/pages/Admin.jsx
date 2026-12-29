@@ -1,3 +1,4 @@
+import SupportSettings from './SupportSettings';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api, uploadFile } from '../api';
@@ -1299,13 +1300,14 @@ const TABS = [
   ['merchants', '饭店审核', 'store'],
   ['riders', '骑手审核', 'bike'],
   ['delivery', '收款与配送', 'truck'],
+  ['ai', 'AI 客服', 'sparkles'],
   ['settings', '平台设置', 'settings'],
 ];
 
 const MENU_GROUPS = [
   { label: '运营中心', keys: ['stats', 'orders', 'dispatch', 'payments', 'aftersales'] },
   { label: '用户与审核', keys: ['users', 'merchants', 'riders'] },
-  { label: '平台配置', keys: ['delivery', 'settings'] },
+  { label: '平台配置', keys: ['ai', 'delivery', 'settings'] },
 ];
 
 const ADMIN_FEATURES = [
@@ -1324,7 +1326,7 @@ export default function Admin() {
   const nav = useNavigate();
   const toast = useToast();
   const { user, ready, logout } = useAuth();
-  const [tab, setTab] = useState('stats');
+  const [tab, setTab] = useState(() => location.hash === '#ai' ? 'ai' : 'stats');
 
   const doLogout = async () => {
     await logout();
@@ -1405,6 +1407,7 @@ export default function Admin() {
             {tab === 'payments' ? <PaymentsPanel toast={toast} /> : null}
             {tab === 'aftersales' ? <AfterSalesPanel toast={toast} /> : null}
             {tab === 'delivery' ? <DeliveryPanel toast={toast} /> : null}
+            {tab === 'ai' ? <SupportSettings /> : null}
             {tab === 'settings' ? <SettingsPanel toast={toast} /> : null}
           </div>
         </main>
