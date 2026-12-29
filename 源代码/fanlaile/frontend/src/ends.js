@@ -35,7 +35,7 @@ export const ENDS = [
     label: '管理员端',
     role: 'admin',
     badge: '管',
-    desc: '平台账号审核、派单调度、收款确认与统计',
+    desc: '平台账号审核、派单调度、收款记录与统计',
     base: '/fanlaile-admin/',
   },
 ];

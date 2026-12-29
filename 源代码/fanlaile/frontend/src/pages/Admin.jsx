@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api, uploadFile } from '../api';
+import MapView from '../components/MapView';
 import { homeFor, useAuth } from '../auth';
 import { Icon } from '../icons';
 import { AppTop, EndLanding, useToast, BarTrend } from '../ui';
@@ -433,7 +434,7 @@ function SettingsPanel({ toast }) {
   );
 }
 
-/* ---------------------------------------------------------------- 收款确认 */
+/* ---------------------------------------------------------------- 在线收款记录（系统自动到账） */
 function PaymentsPanel({ toast }) {
   const [list, setList] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -443,9 +444,11 @@ function PaymentsPanel({ toast }) {
     let alive = true;
     setLoading(true);
     api
-      .get('/admin/orders?payStatus=submitted')
+      .get('/admin/orders?payStatus=paid')
       .then((res) => {
-        if (alive) setList(res.orders || []);
+        if (!alive) return;
+        const paidOnline = (res.orders || []).filter((o) => o.payMethod !== 'cash');
+        setList(paidOnline.slice(0, 30));
       })
       .catch((e) => toast(e.message, 'error'))
       .finally(() => {
@@ -456,38 +459,21 @@ function PaymentsPanel({ toast }) {
     };
   }, [tick, toast]);
 
-  const act = async (order, action) => {
-    let reason = '';
-    if (action === 'reject') {
-      const input = window.prompt('请输入驳回原因');
-      if (input === null) return;
-      reason = input.trim();
-      if (!reason) {
-        toast('驳回需要填写原因', 'error');
-        return;
-      }
-    }
-    try {
-      await api.post('/admin/orders/' + order.id + '/confirm-payment', { action, reason });
-      toast(action === 'approve' ? '已确认到账，订单变为已支付' : '已驳回，等待用户重新提交凭证', 'ok');
-      setTick((t) => t + 1);
-    } catch (e) {
-      toast(e.message, 'error');
-    }
-  };
-
   return (
     <section className="fl-panel">
       <div className="fl-panel-head">
-        <h2 className="fl-panel-title">收款确认（待核对）</h2>
+        <h2 className="fl-panel-title">在线收款记录（系统自动到账）</h2>
         <button type="button" className="fl-btn fl-btn-ghost fl-btn-sm" onClick={() => setTick((t) => t + 1)}>
           刷新
         </button>
       </div>
+      <p className="fl-muted">
+        在线支付提交凭证后由系统直接确认到账，无需管理员人工审核；以下展示最近 30 笔在线收款记录。
+      </p>
       {loading ? (
         <p className="fl-muted">加载中…</p>
       ) : !list.length ? (
-        <p className="fl-muted">暂无待确认收款的订单。</p>
+        <p className="fl-muted">暂无在线收款记录。</p>
       ) : (
         list.map((order) => (
           <div key={order.id} className="fl-list-card">
@@ -495,13 +481,16 @@ function PaymentsPanel({ toast }) {
               <b>
                 {order.restaurantName} · {order.orderNo}
               </b>
-              <span className="fl-tag fl-tag-pending">{order.payMethodText}</span>
+              <span className="fl-tag fl-tag-approved">已自动到账</span>
             </div>
             <p className="fl-meta">
-              金额：<b>{fmtMoney(order.totalCents)}</b> · 用户：{order.contactName}（{order.contactPhone}）
+              金额：<b>{fmtMoney(order.totalCents)}</b> · 方式：{order.payMethodText} · 用户：{order.contactName}（
+              {order.contactPhone}）
             </p>
             <p className="fl-meta">
-              下单：{order.createdAt} · 提交备注：{order.payNote || '—'}
+              下单：{order.createdAt}
+              {order.paidAt ? ` · 到账：${order.paidAt}` : ''}
+              {order.payNote ? ` · 备注：${order.payNote}` : ''}
             </p>
             {order.payProofUrl ? (
               <p className="fl-meta">
@@ -511,15 +500,6 @@ function PaymentsPanel({ toast }) {
                 </a>
               </p>
             ) : null}
-            <p className="fl-meta">收货地址：{order.addressText}</p>
-            <div className="fl-actions">
-              <button type="button" className="fl-btn fl-btn-primary fl-btn-sm" onClick={() => act(order, 'approve')}>
-                确认到账
-              </button>
-              <button type="button" className="fl-btn fl-btn-ghost fl-btn-sm" onClick={() => act(order, 'reject')}>
-                驳回
-              </button>
-            </div>
           </div>
         ))
       )}
@@ -1312,7 +1292,8 @@ function StatsPanel({ toast }) {
 const TABS = [
   ['stats', '数据统计', 'chart'],
   ['orders', '订单管理', 'clipboard'],
-  ['payments', '收款确认', 'wallet'],
+  ['dispatch', '配送调度', 'route'],
+  ['payments', '收款记录', 'wallet'],
   ['aftersales', '退款与异常', 'alert'],
   ['users', '账号管理', 'users'],
   ['merchants', '饭店审核', 'store'],
@@ -1322,7 +1303,7 @@ const TABS = [
 ];
 
 const MENU_GROUPS = [
-  { label: '运营中心', keys: ['stats', 'orders', 'payments', 'aftersales'] },
+  { label: '运营中心', keys: ['stats', 'orders', 'dispatch', 'payments', 'aftersales'] },
   { label: '用户与审核', keys: ['users', 'merchants', 'riders'] },
   { label: '平台配置', keys: ['delivery', 'settings'] },
 ];
@@ -1330,7 +1311,7 @@ const MENU_GROUPS = [
 const ADMIN_FEATURES = [
   { icon: 'chart', title: '数据统计', desc: '平台销售额、抽成收入、趋势与商家排行' },
   { icon: 'clipboard', title: '订单管理', desc: '全平台订单查询、AI 派单改派与结算' },
-  { icon: 'wallet', title: '收款确认', desc: '核对支付凭证，确认到账或驳回' },
+  { icon: 'wallet', title: '收款记录', desc: '在线支付自动到账记录查询' },
   { icon: 'alert', title: '退款与异常', desc: '退款审核与异常订单处理' },
   { icon: 'users', title: '账号管理', desc: '账号查询、启停与状态管理' },
   { icon: 'store', title: '饭店审核', desc: '饭店入驻审核、驳回与停用' },
@@ -1420,6 +1401,7 @@ export default function Admin() {
             {tab === 'merchants' ? <MerchantsPanel toast={toast} /> : null}
             {tab === 'riders' ? <RidersPanel toast={toast} /> : null}
             {tab === 'orders' ? <AdminOrdersPanel toast={toast} /> : null}
+            {tab === 'dispatch' ? <DispatchPanel toast={toast} /> : null}
             {tab === 'payments' ? <PaymentsPanel toast={toast} /> : null}
             {tab === 'aftersales' ? <AfterSalesPanel toast={toast} /> : null}
             {tab === 'delivery' ? <DeliveryPanel toast={toast} /> : null}
@@ -1441,5 +1423,462 @@ export default function Admin() {
         ))}
       </nav>
     </div>
+  );
+}
+
+/* ================================================================ 配送调度（地图 / 顺路合并 / 超时预警 / 改派 / 误差评估） */
+function dispatchFleetMarkers(advice) {
+  const list = [];
+  (advice.routes || []).forEach((rt) => {
+    (rt.stops || []).forEach((step) => {
+      if (step.lat != null && step.lng != null) {
+        list.push({
+          lat: step.lat,
+          lng: step.lng,
+          kind: step.action === 'pickup' ? 'shop' : 'dest',
+          label: step.action === 'pickup' ? '取' : '送',
+          title: `${rt.riderName} 第 ${step.seq} 站 · ${step.action === 'pickup' ? '取餐' : '送达'} ${step.label} · 约 ${step.arriveAt}`,
+        });
+      }
+    });
+    if (rt.lat != null && rt.lng != null) {
+      list.push({
+        lat: rt.lat,
+        lng: rt.lng,
+        kind: 'rider',
+        label: '骑',
+        highlight: true,
+        title: `骑手 ${rt.riderName}${rt.positionFresh ? '（' + rt.lastLocationAt + '）' : '（位置待更新）'} · 在手 ${rt.activeCount} 单`,
+      });
+    }
+  });
+  (advice.pendingOrders || []).forEach((po) => {
+    if (po.shopLat != null && po.shopLng != null) {
+      list.push({
+        lat: po.shopLat,
+        lng: po.shopLng,
+        kind: 'shop',
+        label: '待',
+        title: `待派单 ${po.orderNo} · ${po.restaurantName}`,
+      });
+    }
+    if (po.lat != null && po.lng != null) {
+      list.push({
+        lat: po.lat,
+        lng: po.lng,
+        kind: 'dest',
+        label: '送',
+        title: `待派单收货地址 · ${po.addressText}`,
+      });
+    }
+  });
+  (advice.riders || []).forEach((r) => {
+    if (r.online && r.lat != null && r.lng != null && !(advice.routes || []).some((x) => x.riderId === r.id)) {
+      list.push({
+        lat: r.lat,
+        lng: r.lng,
+        kind: 'me',
+        label: '闲',
+        title: `空闲骑手 ${r.name}${r.positionFresh ? '（' + r.lastLocationAt + '）' : '（位置待更新）'}`,
+      });
+    }
+  });
+  return list;
+}
+
+function dispatchFleetLines(advice) {
+  return (advice.routes || [])
+    .filter((rt) => rt.polyline && rt.polyline.length > 1)
+    .map((rt) => ({ points: rt.polyline, color: '#ff591c', weight: 4, opacity: 0.8 }));
+}
+
+function DispatchPanel({ toast }) {
+  const [advice, setAdvice] = useState(null);
+  const [evaluation, setEvaluation] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [tick, setTick] = useState(0);
+  const [busyKey, setBusyKey] = useState('');
+  const [evalDays, setEvalDays] = useState(30);
+
+  useEffect(() => {
+    let alive = true;
+    api
+      .get('/admin/delivery/advice')
+      .then((res) => {
+        if (alive) setAdvice(res.advice || null);
+      })
+      .catch((e) => toast(e.message, 'error'))
+      .finally(() => {
+        if (alive) setLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [tick, toast]);
+
+  useEffect(() => {
+    let alive = true;
+    api
+      .get('/admin/delivery/evaluation?days=' + evalDays)
+      .then((res) => {
+        if (alive) setEvaluation(res.evaluation || null);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [evalDays, tick]);
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      if (document.visibilityState !== 'hidden') setTick((t) => t + 1);
+    }, 20000);
+    return () => clearInterval(timer);
+  }, []);
+
+  if (loading && !advice) {
+    return (
+      <section className="fl-panel">
+        <div className="fl-loading-card">
+          <Icon name="clock" size={20} />
+          <span>正在加载配送调度数据…</span>
+        </div>
+      </section>
+    );
+  }
+  if (!advice) {
+    return (
+      <section className="fl-panel">
+        <p className="fl-muted">暂无调度数据</p>
+      </section>
+    );
+  }
+
+  const capacity = advice.capacity || {};
+  const alerts = advice.alerts || [];
+  const reassign = advice.reassignSuggestions || [];
+  const pending = advice.pendingOrders || [];
+  const routes = advice.routes || [];
+  const onlineRiders = advice.riders || [];
+
+  const assignRider = async (order, rider) => {
+    const key = order.orderId + '-' + rider.riderId;
+    if (busyKey) return;
+    setBusyKey(key);
+    try {
+      await api.post('/admin/orders/' + order.orderId + '/assign-rider', { riderId: rider.riderId });
+      toast(`已指派 ${rider.name} 配送订单 ${order.orderNo}`, 'ok');
+      setTick((t) => t + 1);
+    } catch (e) {
+      toast(e.message, 'error');
+    } finally {
+      setBusyKey('');
+    }
+  };
+
+  const doReassign = async (orderId, orderNo, riderId, riderName) => {
+    const key = 'reassign-' + orderId;
+    if (busyKey) return;
+    setBusyKey(key);
+    try {
+      await api.post('/admin/orders/' + orderId + '/reassign', {
+        riderId,
+        reason: '系统派单建议：超时预警/运力优化改派',
+      });
+      toast(`订单 ${orderNo} 已改派给 ${riderName}`, 'ok');
+      setTick((t) => t + 1);
+    } catch (e) {
+      toast(e.message, 'error');
+    } finally {
+      setBusyKey('');
+    }
+  };
+
+  const fleetKey =
+    'fleet-' +
+    routes.map((r) => r.riderId + ':' + r.stops.map((s) => s.orderId + s.action).join('.')).join('|') +
+    pending.map((p) => p.orderId).join(',');
+
+  return (
+    <section className="fl-panel fl-dispatch">
+      <div className="fl-panel-head">
+        <h2 className="fl-panel-title">配送调度</h2>
+        <button type="button" className="fl-btn fl-btn-ghost fl-btn-sm" onClick={() => setTick((t) => t + 1)}>
+          <Icon name="refresh" size={15} /> 刷新调度
+        </button>
+      </div>
+
+      <div className="fl-stat-grid is-compact">
+        <div className="fl-stat-card">
+          <span>在线骑手</span>
+          <b>
+            {capacity.onlineRiderCount || 0} / {capacity.riderCount || 0}
+          </b>
+        </div>
+        <div className="fl-stat-card">
+          <span>在手配送单</span>
+          <b>{capacity.activeOrderCount || 0} 单</b>
+        </div>
+        <div className="fl-stat-card">
+          <span>待派单</span>
+          <b>{capacity.pendingOrderCount || 0} 单</b>
+        </div>
+        <div className="fl-stat-card is-accent">
+          <span>超时预警 / 已超时</span>
+          <b>{alerts.length} 单</b>
+        </div>
+      </div>
+
+      <div className={'fl-dispatch-banner' + (capacity.shortage ? ' is-warn' : '')}>
+        <b>
+          <Icon name={capacity.shortage ? 'alert' : 'check'} size={16} />
+          {capacity.shortage ? '运力不足预警' : '运力正常'}
+          {capacity.onlineRiderCount ? ` · 人均在手 ${capacity.loadPerOnlineRider} 单` : ''}
+        </b>
+        {(capacity.tips || []).map((tip, idx) => (
+          <p key={idx} className="fl-meta">
+            · {tip}
+          </p>
+        ))}
+      </div>
+
+      <div className="fl-card fl-dispatch-map-card" style={{ boxShadow: 'none', marginTop: 14 }}>
+        <div className="fl-list-head">
+          <b>
+            <Icon name="mapPin" size={16} style={{ display: 'inline-block', verticalAlign: '-3px' }} /> 全城配送地图
+          </b>
+          <span className="fl-meta">{advice.generatedAt}</span>
+        </div>
+        <MapView
+          height={300}
+          fitKey={fleetKey}
+          markers={dispatchFleetMarkers(advice)}
+          lines={dispatchFleetLines(advice)}
+        />
+        <div className="fl-map-legend">
+          <span>
+            <i className="fl-lg fl-lg-shop" /> 商家 / 取餐点
+          </span>
+          <span>
+            <i className="fl-lg fl-lg-dest" /> 收货地址
+          </span>
+          <span>
+            <i className="fl-lg fl-lg-rider" /> 配送中骑手
+          </span>
+          <span>
+            <i className="fl-lg fl-lg-idle" /> 空闲在线骑手
+          </span>
+          <span>
+            <i className="fl-lg fl-lg-track" /> 橙色线为 AI 规划路网路线
+          </span>
+        </div>
+      </div>
+
+      <h3 className="fl-sub-title">超时预警与改派建议（{alerts.length}）</h3>
+      {!alerts.length ? (
+        <p className="fl-muted">当前没有超时预警订单，所有进行中订单均预计准时送达。</p>
+      ) : (
+        <div className="fl-dispatch-list">
+          {alerts.map((a) => {
+            const sug = reassign.find((s) => s.orderId === a.orderId);
+            return (
+              <div key={a.orderId} className="fl-list-card fl-alert-card">
+                <div className="fl-list-head">
+                  <b>
+                    {a.orderNo} · {a.restaurantName}
+                  </b>
+                  <span className={'fl-tag ' + (a.risk === 'overdue' ? 'fl-tag-rejected' : 'fl-tag-pending')}>
+                    {a.riskText}
+                    {a.lateMinutes ? ` ${a.lateMinutes} 分钟` : ''}
+                  </span>
+                </div>
+                <p className="fl-meta">
+                  状态：{a.statusText} · 骑手：{a.riderName || '未指派'} · 承诺 {a.promisedAt} · 预计{' '}
+                  {a.etaAt}（{a.etaMinutes} 分钟）
+                </p>
+                <p className="fl-meta">收货：{a.addressText}</p>
+                {sug ? (
+                  <div className="fl-reassign-box">
+                    <p className="fl-meta">
+                      <b>改派建议：</b>
+                      {sug.fromRiderName} → {sug.toRiderName}（{sug.reason}）
+                    </p>
+                    <button
+                      type="button"
+                      className="fl-btn fl-btn-primary fl-btn-sm"
+                      disabled={busyKey === 'reassign-' + a.orderId}
+                      onClick={() => doReassign(a.orderId, a.orderNo, sug.toRiderId, sug.toRiderName)}
+                    >
+                      {busyKey === 'reassign-' + a.orderId ? '改派中…' : `采纳改派给 ${sug.toRiderName}`}
+                    </button>
+                  </div>
+                ) : (
+                  <p className="fl-meta">暂无可改派骑手：建议联系当前骑手催单，或合并顺路单分担运力。</p>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      <h3 className="fl-sub-title">待派单与顺路合并建议（{pending.length}）</h3>
+      {!pending.length ? (
+        <p className="fl-muted">当前没有待派单订单。</p>
+      ) : (
+        <div className="fl-dispatch-list">
+          {pending.map((po) => (
+            <div key={po.orderId} className="fl-list-card">
+              <div className="fl-list-head">
+                <b>
+                  {po.orderNo} · {po.restaurantName}
+                </b>
+                <span className="fl-tag fl-tag-orange">
+                  预计 {po.etaAt} 送达（约 {po.etaMinutes} 分钟）
+                </span>
+              </div>
+              <p className="fl-meta">
+                收货：{po.contactName} {po.contactPhone} · {po.addressText} · 约 {po.distanceKm} km
+              </p>
+              <div className="fl-cand-list">
+                {(po.recommendedRiders || []).map((c, idx) => (
+                  <div key={c.riderId} className="fl-cand-row">
+                    <div className="fl-cand-main">
+                      <b>
+                        {idx === 0 ? '首选 ' : ''}
+                        {c.name}
+                        {c.combine ? <span className="fl-tag fl-tag-blue">顺路合并</span> : null}
+                        {!c.online ? <span className="fl-tag fl-tag-muted">离线</span> : null}
+                      </b>
+                      <p className="fl-meta">
+                        预计 {c.etaAt} 送达（{c.etaMinutes} 分钟）· 评分 {c.ratingAvg || '—'} · {c.reason}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      className={'fl-btn fl-btn-sm ' + (idx === 0 ? 'fl-btn-primary' : 'fl-btn-ghost')}
+                      disabled={busyKey === po.orderId + '-' + c.riderId}
+                      onClick={() => assignRider(po, c)}
+                    >
+                      {busyKey === po.orderId + '-' + c.riderId ? '指派中…' : '指派'}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <h3 className="fl-sub-title">骑手合并配送路线（{routes.length}）</h3>
+      {!routes.length ? (
+        <p className="fl-muted">当前没有配送中的骑手路线。</p>
+      ) : (
+        <div className="fl-dispatch-list">
+          {routes.map((rt) => (
+            <div key={rt.riderId} className="fl-list-card">
+              <div className="fl-list-head">
+                <b>
+                  {rt.riderName} · 在手 {rt.activeCount} 单
+                  {rt.online ? '（在线）' : '（离线）'}
+                </b>
+                <span className="fl-tag fl-tag-approved">
+                  共 {rt.totalKm} km · 约 {rt.totalMinutes} 分钟
+                </span>
+              </div>
+              <p className="fl-meta">{rt.summary}</p>
+              <div className="fl-route-steps">
+                {(rt.stops || []).map((step) => (
+                  <div key={step.seq + '-' + step.action + '-' + step.orderId} className="fl-route-step">
+                    <span className={'fl-route-seq ' + (step.action === 'pickup' ? 'is-pick' : 'is-drop')}>
+                      {step.seq}
+                    </span>
+                    <div className="fl-route-step-body">
+                      <b>
+                        {step.action === 'pickup' ? '取餐' : '送达'} · {step.label}（订单 {step.orderNo}）
+                      </b>
+                      <p className="fl-meta">
+                        约 {step.arriveAt} 到达 · 本段 {step.legKm} km / {step.legMinutes} 分钟
+                        {step.waitMinutes ? ` · 等待出餐 ${step.waitMinutes} 分钟` : ''}
+                      </p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <h3 className="fl-sub-title">预测误差评估与模型指标</h3>
+      <div className="fl-eval-head">
+        <span className="fl-meta">评估区间：</span>
+        {[7, 30, 90].map((d) => (
+          <button
+            key={d}
+            type="button"
+            className={'fl-chip' + (evalDays === d ? ' is-active' : '')}
+            onClick={() => setEvalDays(d)}
+          >
+            近 {d} 天
+          </button>
+        ))}
+      </div>
+      {!evaluation ? (
+        <p className="fl-muted">评估数据加载中…</p>
+      ) : (
+        <>
+          <div className="fl-eval-title">历史回放误差（{evaluation.backtest.samples} 单）</div>
+          <div className="fl-stat-grid is-compact">
+            <div className="fl-stat-card">
+              <span>MAE 平均绝对误差</span>
+              <b>{evaluation.backtest.maeMinutes} 分钟</b>
+            </div>
+            <div className="fl-stat-card">
+              <span>RMSE 均方根误差</span>
+              <b>{evaluation.backtest.rmseMinutes} 分钟</b>
+            </div>
+            <div className="fl-stat-card">
+              <span>MAPE 平均百分比误差</span>
+              <b>{evaluation.backtest.mapePercent}%</b>
+            </div>
+            <div className="fl-stat-card is-accent">
+              <span>±5 分钟命中率</span>
+              <b>{evaluation.backtest.within5Rate}%</b>
+            </div>
+          </div>
+          <div className="fl-stat-grid is-compact">
+            <div className="fl-stat-card">
+              <span>±10 分钟命中率</span>
+              <b>{evaluation.backtest.within10Rate}%</b>
+            </div>
+            <div className="fl-stat-card">
+              <span>平均偏差（正=偏早）</span>
+              <b>{evaluation.backtest.biasMinutes} 分钟</b>
+            </div>
+            <div className="fl-stat-card">
+              <span>在线预测样本</span>
+              <b>{evaluation.online.samples} 单</b>
+            </div>
+            <div className="fl-stat-card">
+              <span>在线预测 MAE</span>
+              <b>{evaluation.online.samples ? evaluation.online.maeMinutes + ' 分钟' : '—'}</b>
+            </div>
+          </div>
+          <p className="fl-meta">
+            模型：基础耗时 {evaluation.model.intercept} 分钟 + 每公里 {evaluation.model.minutesPerKm} 分钟（约{' '}
+            {evaluation.model.avgSpeedKmh} km/h）+ 高峰系数 ×{evaluation.model.peakFactor}；样本{' '}
+            {evaluation.model.samples} 单{evaluation.model.calibrated ? '（已用历史数据校准）' : '（样本不足，采用默认参数）'}。
+          </p>
+          <div className="fl-eval-buckets">
+            {(evaluation.byDistance || []).map((b) => (
+              <span key={b.label} className="fl-eval-bucket">
+                {b.label}：{b.samples} 单 · MAE {b.maeMinutes} 分钟
+              </span>
+            ))}
+          </div>
+          <p className="fl-meta">{evaluation.note}</p>
+        </>
+      )}
+    </section>
   );
 }

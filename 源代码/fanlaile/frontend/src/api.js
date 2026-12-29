@@ -1,4 +1,18 @@
-const TOKEN_KEY = 'fl_token';
+/* 四端同源独立登录：按当前子区隔离令牌，避免一端登录后串到其他端 */
+const END_SCOPES = [
+  ['/fanlaile-user', 'user'],
+  ['/fanlaile-merchant', 'merchant'],
+  ['/fanlaile-rider', 'rider'],
+  ['/fanlaile-admin', 'admin'],
+];
+
+function currentEndScope() {
+  const path = typeof window !== 'undefined' ? window.location.pathname : '';
+  const hit = END_SCOPES.find(([prefix]) => path.startsWith(prefix));
+  return hit ? hit[1] : 'shared';
+}
+
+export const TOKEN_KEY = 'fl_token_' + currentEndScope();
 
 export const getToken = () => {
   try {

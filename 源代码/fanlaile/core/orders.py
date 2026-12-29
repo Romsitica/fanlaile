@@ -6,7 +6,7 @@ from django.db import transaction
 from django.db.models import Q
 
 from .accounts import PHONE_RE
-from .ai_delivery import estimate_eta
+from .ai_delivery import estimate_eta, finalize_prediction
 from .auth import ApiError, api, body, need_str, ok, to_int
 from .models import (
     Dish,
@@ -98,7 +98,8 @@ def quote(request):
     lat = _opt_float(data.get("lat"))
     lng = _opt_float(data.get("lng"))
     quote_data = build_quote(shop, lines, new_customer, lat, lng)
-    quote_data["eta"] = estimate_eta(shop, distance=quote_data["distanceKm"])
+    dest = (lat, lng) if (lat is not None and lng is not None) else None
+    quote_data["eta"] = estimate_eta(shop, distance=quote_data["distanceKm"], dest=dest)
     return ok(quote=quote_data)
 
 
@@ -278,7 +279,7 @@ def cancel(request, order_id):
         if order.status != Order.STATUS_CREATED:
             raise ApiError("当前订单状态不能取消")
         if order.pay_status != Order.PAY_UNPAID:
-            raise ApiError("已提交支付凭证，请等待平台确认到账；如未转账请联系客服")
+            raise ApiError("订单已支付，不能自助取消；如需退款请申请退款")
         _restore_order_stock(order)
         order.status = Order.STATUS_CANCELLED
         order.reject_reason = "用户取消"
@@ -297,30 +298,54 @@ def cancel(request, order_id):
 
 @api(methods=("POST",), auth=True, roles=("customer",))
 def pay_proof(request, order_id):
+    """用户确认已支付：系统自动通过并直接到账，无需管理员人工确认。"""
     data = body(request)
-    order = Order.objects.filter(id=order_id, user=request.user_obj).first()
-    if order is None:
-        raise ApiError("订单不存在", status=404)
-    if order.pay_method == Order.PAY_CASH:
-        raise ApiError("货到付款订单无需提交支付凭证")
-    if order.pay_status == Order.PAY_PAID:
-        raise ApiError("订单已确认到账")
-    if order.status != Order.STATUS_CREATED:
-        raise ApiError("当前订单状态无需提交支付凭证")
-    order.pay_status = Order.PAY_SUBMITTED
-    order.pay_note = need_str(data, "payNote", max_length=128, required=False)
-    order.pay_proof_url = need_str(data, "proofUrl", max_length=512, required=False)
-    order.reject_reason = ""
-    order.save(update_fields=["pay_status", "pay_note", "pay_proof_url", "reject_reason", "updated_at"])
-    OrderEvent.objects.create(
-        order=order,
-        action="提交支付凭证",
-        from_status=order.status,
-        to_status=order.status,
-        actor_role=request.user_obj.role,
-        actor_name=_actor_name(request.user_obj),
-        note=(order.pay_note or "等待平台确认到账")[:255],
-    )
+    with transaction.atomic():
+        order = Order.objects.select_for_update().filter(id=order_id, user=request.user_obj).first()
+        if order is None:
+            raise ApiError("订单不存在", status=404)
+        if order.pay_method == Order.PAY_CASH:
+            raise ApiError("货到付款订单无需提交支付凭证")
+        if order.pay_status == Order.PAY_PAID:
+            raise ApiError("订单已支付")
+        if order.status != Order.STATUS_CREATED:
+            raise ApiError("当前订单状态无需提交支付凭证")
+        order.pay_note = need_str(data, "payNote", max_length=128, required=False)
+        order.pay_proof_url = need_str(data, "proofUrl", max_length=512, required=False)
+        order.pay_status = Order.PAY_PAID
+        order.status = Order.STATUS_PAID
+        order.paid_at = datetime.now()
+        order.reject_reason = ""
+        for item in order.items.all():
+            if item.dish_id:
+                dish = Dish.objects.select_for_update().filter(id=item.dish_id).first()
+                if dish:
+                    dish.sales += item.quantity
+                    dish.save(update_fields=["sales", "updated_at"])
+        order.save(
+            update_fields=[
+                "pay_status",
+                "status",
+                "paid_at",
+                "pay_note",
+                "pay_proof_url",
+                "reject_reason",
+                "updated_at",
+            ]
+        )
+        OrderEvent.objects.create(
+            order=order,
+            action="支付成功",
+            from_status=Order.STATUS_CREATED,
+            to_status=Order.STATUS_PAID,
+            actor_role=request.user_obj.role,
+            actor_name=_actor_name(request.user_obj),
+            note=(
+                ("支付凭证备注：" + order.pay_note)
+                if order.pay_note
+                else "提交支付凭证后系统自动确认到账"
+            )[:255],
+        )
     return ok(order=order.to_dict())
 
 
@@ -536,6 +561,8 @@ def admin_status(request, order_id):
                     f"当前状态为「{Order.STATUS_TEXT.get(order.status, order.status)}」，不能执行该操作"
                 )
             _set_status(order, to_status, request.user_obj, label, note)
+            if to_status == Order.STATUS_DELIVERED:
+                finalize_prediction(order, order.delivered_at or datetime.now())
     return ok(order=order.to_dict())
 
 

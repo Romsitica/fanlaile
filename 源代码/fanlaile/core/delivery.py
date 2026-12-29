@@ -3,7 +3,7 @@ from datetime import datetime
 
 from django.db import transaction
 
-from .ai_delivery import enrich_rider_orders
+from .ai_delivery import enrich_rider_orders, finalize_prediction, record_prediction
 from .auth import ApiError, api, body, need_str, ok
 from .models import Order, OrderEvent, Rider, RiderLocation
 
@@ -61,6 +61,7 @@ def admin_assign_rider(request, order_id):
             actor_name=_actor(request.user_obj),
             note=note[:255],
         )
+        record_prediction(order, order.assigned_at)
     return ok(order=order.to_dict())
 
 
@@ -120,6 +121,8 @@ def rider_pickup(request, order_id):
             actor_name=rider.real_name,
             note="",
         )
+        order.rider = rider
+        record_prediction(order, datetime.now())
     return ok(order=order.to_dict())
 
 
@@ -147,6 +150,8 @@ def rider_delivered(request, order_id):
             actor_name=rider.real_name,
             note=note[:255],
         )
+        order.rider = rider
+        finalize_prediction(order, order.delivered_at)
     return ok(order=order.to_dict())
 
 
@@ -174,8 +179,14 @@ def rider_location(request):
             order_id = None
     if order_id:
         order = Order.objects.filter(
-            id=order_id, rider=rider, status=Order.STATUS_DELIVERING
+            id=order_id, rider=rider, status__in=[Order.STATUS_READY, Order.STATUS_DELIVERING]
         ).first()
-        if order:
-            RiderLocation.objects.create(rider=rider, order=order, lat=lat, lng=lng)
-    return ok(lat=lat, lng=lng)
+    else:
+        order = (
+            Order.objects.filter(rider=rider, status=Order.STATUS_DELIVERING)
+            .order_by("assigned_at", "id")
+            .first()
+        )
+    if order:
+        RiderLocation.objects.create(rider=rider, order=order, lat=lat, lng=lng)
+    return ok(lat=lat, lng=lng, orderId=order.id if order else None)

@@ -1,9 +1,62 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api';
+import MapView from '../components/MapView';
 import { Icon } from '../icons';
 import { UserTop, useToast } from '../ui';
 import { fmtMoney } from '../utils';
+
+const ORDER_MAP_STATUSES = ['accepted', 'preparing', 'ready', 'delivering'];
+
+function orderMapMarkers(mapData) {
+  const list = [];
+  if (mapData.shop && mapData.shop.lat != null && mapData.shop.lng != null) {
+    list.push({
+      lat: mapData.shop.lat,
+      lng: mapData.shop.lng,
+      kind: 'shop',
+      label: '取',
+      title: `商家：${mapData.shop.name}`,
+    });
+  }
+  if (mapData.destination && mapData.destination.lat != null && mapData.destination.lng != null) {
+    list.push({
+      lat: mapData.destination.lat,
+      lng: mapData.destination.lng,
+      kind: 'dest',
+      label: '送',
+      title: `收货地址：${mapData.destination.address}`,
+    });
+  }
+  if (mapData.rider && mapData.rider.lat != null && mapData.rider.lng != null) {
+    list.push({
+      lat: mapData.rider.lat,
+      lng: mapData.rider.lng,
+      kind: 'rider',
+      label: '骑',
+      highlight: true,
+      title: `骑手 ${mapData.rider.name}${mapData.rider.positionFresh ? '（' + mapData.rider.updatedAt + '）' : '（位置待更新）'}`,
+    });
+  }
+  return list;
+}
+
+function orderMapLines(mapData) {
+  const lines = [];
+  if (mapData.polyline && mapData.polyline.length > 1) {
+    lines.push({ points: mapData.polyline, color: '#ff591c', weight: 4, opacity: 0.85 });
+  }
+  if (mapData.track && mapData.track.length > 1) {
+    lines.push({
+      points: mapData.track.map((p) => [p.lat, p.lng]),
+      color: '#3376dd',
+      weight: 3,
+      dashArray: '6 6',
+      opacity: 0.75,
+    });
+  }
+  return lines;
+}
 
 const FILTERS = [
   ['all', '全部', () => true],
@@ -102,6 +155,7 @@ export default function Orders() {
   const [loading, setLoading] = useState(true);
   const [detail, setDetail] = useState(null);
   const [tick, setTick] = useState(0);
+  const [maps, setMaps] = useState({});
 
   useEffect(() => {
     let alive = true;
@@ -119,6 +173,36 @@ export default function Orders() {
       alive = false;
     };
   }, [tick, toast]);
+
+  const mapOrderIds = orders
+    .filter((o) => ORDER_MAP_STATUSES.includes(o.status))
+    .map((o) => o.id);
+  const mapKey = mapOrderIds.join(',');
+
+  // 进行中订单轮询地图数据（骑手实时位置、路网路线与 ETA）
+  useEffect(() => {
+    if (!mapKey) return undefined;
+    const ids = mapKey.split(',').map(Number);
+    let alive = true;
+    const loadMaps = () => {
+      ids.forEach((id) => {
+        api
+          .get('/orders/' + id + '/map')
+          .then((res) => {
+            if (alive) setMaps((prev) => ({ ...prev, [id]: res }));
+          })
+          .catch(() => {});
+      });
+    };
+    loadMaps();
+    const timer = setInterval(() => {
+      if (document.visibilityState !== 'hidden') loadMaps();
+    }, 10000);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
+  }, [mapKey]);
 
   const reload = () => setTick((t) => t + 1);
 
@@ -227,6 +311,78 @@ export default function Orders() {
             <p className="fl-meta">
               订单号 {order.orderNo} · {order.createdAt}
             </p>
+            {ORDER_MAP_STATUSES.includes(order.status) ? (
+              maps[order.id] && maps[order.id].map ? (
+                (() => {
+                  const md = maps[order.id].map;
+                  return (
+                    <div className="fl-order-map-card">
+                      <div className="fl-order-map-head">
+                        <span className="fl-order-map-title">
+                          <Icon name="route" size={16} /> 配送地图
+                          {md.rider && md.rider.positionFresh ? (
+                            <em>骑手位置更新 {md.rider.updatedAt}</em>
+                          ) : null}
+                        </span>
+                        <span
+                          className={
+                            'fl-tag ' +
+                            (md.eta.risk === 'overdue'
+                              ? 'fl-tag-rejected'
+                              : md.eta.risk === 'warning'
+                                ? 'fl-tag-pending'
+                                : 'fl-tag-approved')
+                          }
+                        >
+                          {md.eta.riskText} · {md.eta.etaText}
+                        </span>
+                      </div>
+                      <MapView
+                        height={236}
+                        fitKey={'order-' + order.id}
+                        markers={orderMapMarkers(md)}
+                        lines={orderMapLines(md)}
+                      />
+                      <div className="fl-map-legend">
+                        <span>
+                          <i className="fl-lg fl-lg-shop" /> 商家：{md.shop.name}
+                        </span>
+                        <span>
+                          <i className="fl-lg fl-lg-dest" /> 收货：{md.destination.address}
+                        </span>
+                        <span>
+                          <i className="fl-lg fl-lg-rider" />
+                          {md.rider
+                            ? md.rider.positionFresh
+                              ? `骑手 ${md.rider.name} 正在配送中`
+                              : `骑手 ${md.rider.name} 位置待上报`
+                            : '等待平台指派骑手'}
+                        </span>
+                        {md.track && md.track.length > 1 ? (
+                          <span>
+                            <i className="fl-lg fl-lg-track" /> 蓝色虚线为骑手实际轨迹
+                          </span>
+                        ) : null}
+                      </div>
+                      {md.rider && md.rider.phone ? (
+                        <div className="fl-order-map-foot">
+                          <span className="fl-meta">
+                            商家电话 {md.shop.phone} · 骑手电话 {md.rider.phone}
+                          </span>
+                          <a className="fl-btn fl-btn-ghost fl-btn-sm" href={'tel:' + md.rider.phone}>
+                            <Icon name="phone" size={14} /> 联系骑手
+                          </a>
+                        </div>
+                      ) : null}
+                    </div>
+                  );
+                })()
+              ) : (
+                <div className="fl-order-map-loading">
+                  <Icon name="mapPin" size={15} /> 正在加载配送地图…
+                </div>
+              )
+            ) : null}
             <div className="fl-order-items">
               {(order.items || []).map((item) => (
                 <span key={item.id} className="fl-order-item">

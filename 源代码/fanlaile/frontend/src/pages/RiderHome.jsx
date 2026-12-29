@@ -1,10 +1,45 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../api';
+import MapView from '../components/MapView';
 import { homeFor, useAuth } from '../auth';
+import { getCurrentPosition } from '../geo';
 import { Icon } from '../icons';
 import { AppTop, EndLanding, useToast } from '../ui';
 import { fmtMoney } from '../utils';
+
+function riderRouteMarkers(route, routeData) {
+  const list = [];
+  if (route && route.rider && route.rider.lat != null && route.rider.lng != null) {
+    list.push({
+      lat: route.rider.lat,
+      lng: route.rider.lng,
+      kind: 'rider',
+      label: '我',
+      highlight: true,
+      title: `我的位置${route.rider.positionFresh ? '（' + route.rider.lastLocationAt + '）' : '（位置待更新）'}`,
+    });
+  }
+  (routeData.stops || []).forEach((step) => {
+    if (step.lat != null && step.lng != null) {
+      list.push({
+        lat: step.lat,
+        lng: step.lng,
+        kind: step.action === 'pickup' ? 'shop' : 'dest',
+        label: String(step.seq),
+        title: `${step.action === 'pickup' ? '取餐' : '送达'} ${step.label} · 约 ${step.arriveAt}`,
+      });
+    }
+  });
+  return list;
+}
+
+function riderRouteLines(routeData) {
+  if (routeData.polyline && routeData.polyline.length > 1) {
+    return [{ points: routeData.polyline, color: '#ff591c', weight: 4, opacity: 0.85 }];
+  }
+  return [];
+}
 
 const STATUS_TIP = {
   pending: '申请已提交，平台管理员正在审核。通过后由平台为你指派配送订单。',
@@ -35,6 +70,11 @@ export default function RiderHome() {
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(false);
   const [tick, setTick] = useState(0);
+  const [route, setRoute] = useState(null);
+  const [autoLoc, setAutoLoc] = useState(true);
+  const [locState, setLocState] = useState({ lastAt: '', error: '' });
+  const routeRef = useRef(null);
+  routeRef.current = route;
 
   useEffect(() => {
     refresh();
@@ -64,6 +104,61 @@ export default function RiderHome() {
     await logout();
     nav('/login', { replace: true });
   };
+
+  // 骑手合并配送路线（AI 规划：取餐/送达顺序、路网折线、每单 ETA）
+  useEffect(() => {
+    if (!approved) return undefined;
+    let alive = true;
+    const loadRoute = () => {
+      api
+        .get('/rider/route')
+        .then((res) => {
+          if (alive) setRoute(res);
+        })
+        .catch(() => {});
+    };
+    loadRoute();
+    const timer = setInterval(() => {
+      if (document.visibilityState !== 'hidden') loadRoute();
+    }, 15000);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
+  }, [approved, tick]);
+
+  const reportPosition = async (orderId) => {
+    try {
+      const pos = await getCurrentPosition();
+      await api.post('/rider/location', { lat: pos.lat, lng: pos.lng, orderId: orderId || undefined });
+      const now = new Date();
+      const timeText = [now.getHours(), now.getMinutes(), now.getSeconds()]
+        .map((n) => String(n).padStart(2, '0'))
+        .join(':');
+      setLocState({ lastAt: timeText, error: '' });
+      return true;
+    } catch (e) {
+      setLocState((s) => ({ ...s, error: e.message || '定位失败' }));
+      return false;
+    }
+  };
+
+  // 在线/配送期间自动上报位置（20 秒一次，页面隐藏时暂停）
+  useEffect(() => {
+    if (!approved || !autoLoc) return undefined;
+    const pickOrderId = () => {
+      const acts = (routeRef.current && routeRef.current.orders) || [];
+      const target = acts.find((o) => o.status === 'delivering') || acts.find((o) => o.status === 'ready');
+      return target ? target.id : undefined;
+    };
+    const run = () => {
+      if (document.visibilityState !== 'hidden') reportPosition(pickOrderId());
+    };
+    run();
+    const timer = setInterval(run, 20000);
+    return () => clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [approved, autoLoc]);
 
   const toggleOnline = async () => {
     if (onlineBusy || !rider) return;
@@ -99,28 +194,15 @@ export default function RiderHome() {
     }
   };
 
-  const reportLocation = (order) => {
-    if (!navigator.geolocation) {
-      toast('当前浏览器不支持定位', 'error');
-      return;
+  const reportLocation = async (order) => {
+    toast('正在获取定位…', 'info');
+    const ok = await reportPosition(order ? order.id : undefined);
+    if (ok) {
+      toast('位置已上报', 'ok');
+      setTick((t) => t + 1);
+    } else {
+      toast(locState.error || '定位失败，请检查浏览器定位权限', 'error');
     }
-    toast('正在获取位置…', 'info');
-    navigator.geolocation.getCurrentPosition(
-      async (pos) => {
-        try {
-          await api.post('/rider/location', {
-            lat: pos.coords.latitude,
-            lng: pos.coords.longitude,
-            orderId: order ? order.id : undefined,
-          });
-          toast('位置已上报', 'ok');
-        } catch (e) {
-          toast(e.message, 'error');
-        }
-      },
-      () => toast('定位失败，请检查浏览器定位权限', 'error'),
-      { timeout: 8000 },
-    );
   };
 
   const reportIssue = async (order) => {
@@ -147,6 +229,9 @@ export default function RiderHome() {
     window.location.replace(homeFor(user));
     return <div className="fl-loading">正在前往对应端…</div>;
   }
+
+  const routeData = route && route.route ? route.route : null;
+  const routeWarnings = (route && route.warnings) || [];
 
   if (!approved) {
     return (
@@ -245,6 +330,104 @@ export default function RiderHome() {
             </button>
           </div>
         </div>
+
+        <div className="fl-loc-bar">
+          <span
+            className={
+              'fl-loc-dot' + (locState.error ? ' is-err' : locState.lastAt ? ' is-ok' : '')
+            }
+          />
+          <span className="fl-loc-text">
+            {locState.error
+              ? `定位受限：${locState.error}`
+              : locState.lastAt
+                ? `定位已开启 · 最近上报 ${locState.lastAt}（每 20 秒自动上报）`
+                : '正在请求定位权限并获取当前位置…'}
+          </span>
+          <button
+            type="button"
+            className={'fl-toggle' + (autoLoc ? ' on' : '')}
+            onClick={() => setAutoLoc((v) => !v)}
+          >
+            <i />
+            <span>{autoLoc ? '自动上报开' : '自动上报关'}</span>
+          </button>
+          <button
+            type="button"
+            className="fl-btn fl-btn-ghost fl-btn-sm"
+            onClick={() => reportLocation(null)}
+          >
+            <Icon name="mapPin" size={14} /> 立即上报
+          </button>
+        </div>
+
+        {routeData && routeData.stops && routeData.stops.length ? (
+          <div className="fl-card fl-rider-route-card">
+            <div className="fl-list-head">
+              <h3 className="fl-sub-title fl-sub-title-inline">
+                <Icon name="route" size={18} /> 智能配送路线（AI 规划）
+              </h3>
+              <span className="fl-tag fl-tag-orange">
+                共 {routeData.totalKm} km · 约 {routeData.totalMinutes} 分钟
+              </span>
+            </div>
+            {routeWarnings.length ? (
+              <div className="fl-rider-warn">
+                <b>超时预警</b>
+                {routeWarnings.map((w) => (
+                  <p key={w.orderId}>
+                    订单 {w.orderNo}：{w.riskText}（承诺 {w.promisedAt}，预计 {w.etaAt}
+                    {w.lateMinutes ? `，已超时约 ${w.lateMinutes} 分钟` : ''}）
+                  </p>
+                ))}
+              </div>
+            ) : null}
+            <MapView
+              height={252}
+              fitKey={
+                'rider-route-' +
+                routeData.stops.map((s) => `${s.orderId}:${s.action}`).join(',')
+              }
+              markers={riderRouteMarkers(route, routeData)}
+              lines={riderRouteLines(routeData)}
+            />
+            <div className="fl-route-steps">
+              {routeData.stops.map((step) => (
+                <div
+                  key={`${step.seq}-${step.action}-${step.orderId}`}
+                  className="fl-route-step"
+                >
+                  <span
+                    className={
+                      'fl-route-seq ' + (step.action === 'pickup' ? 'is-pick' : 'is-drop')
+                    }
+                  >
+                    {step.seq}
+                  </span>
+                  <div className="fl-route-step-body">
+                    <b>
+                      {step.action === 'pickup' ? '取餐' : '送达'} · {step.label}
+                    </b>
+                    <p className="fl-meta">
+                      {step.address}
+                      {step.waitMinutes ? ` · 预计等待出餐 ${step.waitMinutes} 分钟` : ''}
+                    </p>
+                    <p className="fl-meta">
+                      订单 {step.orderNo} · 约 {step.arriveAt} 到达（本段 {step.legKm} km /{' '}
+                      {step.legMinutes} 分钟）
+                    </p>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <p className="fl-meta">
+              {routeData.summary}
+              {route && route.rider && !route.rider.positionFresh
+                ? ' · 骑手位置待更新，起点按商家位置估算'
+                : ''}
+            </p>
+          </div>
+        ) : null}
 
         <div className="fl-seg-tabs">
           {TABS.map(([key, label]) => (

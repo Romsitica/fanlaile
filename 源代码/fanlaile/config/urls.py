@@ -86,11 +86,18 @@ urlpatterns = [
     # 骑手配送（管理员指派 + 骑手取餐/送达/位置）
     path("fanlaile/api/admin/orders/<int:order_id>/assign-rider", delivery.admin_assign_rider),
     path("fanlaile/api/admin/delivery/advice", ai_delivery.delivery_advice),
+    path("fanlaile/api/admin/delivery/evaluation", ai_delivery.delivery_evaluation),
+    path("fanlaile/api/admin/orders/alerts", ai_delivery.order_alerts),
+    path("fanlaile/api/admin/orders/<int:order_id>/reassign", ai_delivery.admin_reassign),
     path("fanlaile/api/rider/availability", delivery.rider_availability),
     path("fanlaile/api/rider/orders", delivery.rider_orders),
+    path("fanlaile/api/rider/route", ai_delivery.rider_route),
     path("fanlaile/api/rider/orders/<int:order_id>/pickup", delivery.rider_pickup),
     path("fanlaile/api/rider/orders/<int:order_id>/delivered", delivery.rider_delivered),
     path("fanlaile/api/rider/location", delivery.rider_location),
+
+    # 订单配送地图（商家/顾客/骑手实时位置、轨迹、路网折线与 ETA）
+    path("fanlaile/api/orders/<int:order_id>/map", ai_delivery.order_map),
 
     # 评价与 AI 情感分析
     path("fanlaile/api/orders/<int:order_id>/review", reviews.submit_review),

@@ -758,6 +758,26 @@ class RiderLocation(models.Model):
         }
 
 
+class DeliveryPrediction(models.Model):
+    """订单配送 ETA 预测记录（派单/取餐时写入，送达时回填实际误差，用于误差评估）。"""
+
+    order = models.OneToOneField(Order, on_delete=models.CASCADE, related_name="delivery_prediction")
+    predicted_minutes = models.IntegerField("预测时长（分钟）", default=0)
+    predicted_deliver_at = models.DateTimeField("预测送达时间")
+    actual_minutes = models.IntegerField("实际时长（分钟）", null=True, blank=True)
+    actual_delivered_at = models.DateTimeField("实际送达时间", null=True, blank=True)
+    error_minutes = models.IntegerField("误差分钟（正=晚到）", null=True, blank=True)
+    rider_name = models.CharField("预测时骑手", max_length=32, blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "fl_delivery_prediction"
+        ordering = ["-updated_at"]
+        verbose_name = "配送预测"
+        verbose_name_plural = "配送预测"
+
+
 class Review(models.Model):
     """订单评价：商家评分 + 骑手评分（选填）+ 文字评价 + AI 情感分析结果。"""
 

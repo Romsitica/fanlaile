@@ -67,7 +67,7 @@ export default function Pay() {
     setBusy(true);
     try {
       await api.post('/orders/' + id + '/pay-proof', { payNote: note.trim(), proofUrl });
-      toast('已提交，等待平台确认到账', 'ok');
+      toast('支付成功，订单已自动确认到账', 'ok');
       setShowProofForm(false);
       await load();
     } catch (err) {
@@ -121,7 +121,6 @@ export default function Pay() {
 
   const paid = order.payStatus === 'paid' || !['created'].includes(order.status);
   const isCash = order.payMethod === 'cash';
-  const isSubmitted = order.payStatus === 'submitted';
   const qrData = order.payQr || {};
   const useAlipayQr = order.payMethod === 'alipay_qr';
   const qrImage = useAlipayQr
@@ -161,11 +160,11 @@ export default function Pay() {
 
       {paid || isCash ? (
         <section className="fl-card">
-          <h3 className="fl-sub-title">{isCash ? '货到付款订单' : '订单已确认到账'}</h3>
+          <h3 className="fl-sub-title">{isCash ? '货到付款订单' : '支付成功，已自动到账'}</h3>
           <p className="fl-muted">
             {isCash
               ? '本单为货到付款，送达时向骑手或商家支付即可，无需在此页面付款。'
-              : '平台已确认收到款项，商家将尽快接单制作。'}
+              : '系统已自动确认收到款项，无需管理员审核，商家将尽快接单制作。'}
           </p>
           <Link className="fl-btn fl-btn-primary fl-btn-block" style={{ marginTop: 12 }} to="/orders">
             查看我的订单
@@ -184,12 +183,6 @@ export default function Pay() {
                 </span>
               ) : null}
             </div>
-            {isSubmitted ? (
-              <div className="fl-status fl-status-pending" style={{ marginBottom: 12 }}>
-                <b>已提交支付凭证，等待平台确认到账</b>
-                <span>平台管理员核对收款后会自动把订单更新为「已支付」，请稍后刷新。</span>
-              </div>
-            ) : null}
             <div className="fl-qr-wrap">
               {qrImage ? (
                 <img className="fl-qr-img" src={qrImage} alt={order.payMethodText} />
@@ -207,16 +200,16 @@ export default function Pay() {
             </div>
             <p className="fl-hint">
               请使用{order.payMethod === 'alipay_qr' ? '支付宝' : '微信'}向收款码转账 <b>{fmtMoney(order.totalCents)}</b>，
-              并在转账备注中填写订单号 <b>{order.orderNo}</b>。完成后点击下方按钮提交凭证。
+              并在转账备注中填写订单号 <b>{order.orderNo}</b>。完成后点击下方按钮确认支付，系统将直接确认到账。
             </p>
 
-            {!isSubmitted && !showProofForm ? (
+            {!showProofForm ? (
               <button type="button" className="fl-btn fl-btn-primary fl-btn-block" onClick={() => setShowProofForm(true)}>
-                我已支付，提交支付凭证
+                我已支付，确认到账
               </button>
             ) : null}
 
-            {showProofForm || isSubmitted ? (
+            {showProofForm ? (
               <div className="fl-proof-box">
                 <label className="fl-field">
                   <span className="fl-label">转账备注 / 说明（选填）</span>
@@ -241,7 +234,7 @@ export default function Pay() {
                   </div>
                 ) : null}
                 <button type="button" className="fl-btn fl-btn-primary fl-btn-block" onClick={submitProof} disabled={busy}>
-                  {busy ? '提交中…' : isSubmitted ? '更新并重新提交凭证' : '提交凭证，等待确认'}
+                  {busy ? '确认中…' : '确认已支付，立即到账'}
                 </button>
               </div>
             ) : null}

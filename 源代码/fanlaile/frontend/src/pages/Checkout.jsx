@@ -7,8 +7,8 @@ import { UserTop, useToast } from '../ui';
 import { fmtMoney } from '../utils';
 
 const PAY_OPTIONS = [
-  ['wechat_qr', '微信收款码', '扫码转账后提交凭证，平台确认到账'],
-  ['alipay_qr', '支付宝收款码', '扫码转账后提交凭证，平台确认到账'],
+  ['wechat_qr', '微信收款码', '扫码转账后点击确认，系统自动到账'],
+  ['alipay_qr', '支付宝收款码', '扫码转账后点击确认，系统自动到账'],
   ['cash', '货到付款', '送达时向骑手或商家支付'],
 ];
 
