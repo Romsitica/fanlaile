@@ -26,6 +26,26 @@ export default function ShopDetail() {
   const [reviewMeta, setReviewMeta] = useState({ total: 0, filteredTotal: 0, hasMore: false });
   const [reviewLoading, setReviewLoading] = useState(false);
   const [recommend, setRecommend] = useState(null);
+  const [interest, setInterest] = useState(null);
+  const customer = user?.role === 'customer' ? user.id : null;
+  useEffect(() => {
+    let live = true;
+    setInterest(null);
+    if (customer) api.post('/shops/' + id + '/interest').then(res => {
+      if (live) setInterest({ id, customer, favorite: res.favorite });
+    }).catch(() => { if (live) toast('收藏状态加载失败', 'error'); });
+    return () => { live = false; };
+  }, [id, customer, toast]);
+  async function toggleFavorite() {
+    setInterest({ ...interest, saving: true });
+    try {
+      const res = await api.post('/shops/' + id + '/interest', { favorite: !interest.favorite });
+      setInterest(prev => prev?.id === id && prev.customer === customer ? { id, customer, favorite: res.favorite } : prev);
+    } catch (e) {
+      setInterest(prev => prev === null ? null : { ...prev, saving: false });
+      toast(e.message, 'error');
+    }
+  }
   const [previewImage, setPreviewImage] = useState('');
 
   const load = useCallback(async () => {
@@ -234,6 +254,11 @@ export default function ShopDetail() {
           <div className="fl-shop-banner-body">
             <div className="fl-list-head">
               <h1>{shop.name}</h1>
+              {customer && interest?.id === id && interest.customer === customer && (
+                <button type="button" className="fl-link-btn" disabled={interest.saving} aria-pressed={interest.favorite} onClick={toggleFavorite}>
+                  {interest.favorite ? '★ 已收藏' : '☆ 收藏店铺'}
+                </button>
+              )}
               <span className="fl-tag fl-tag-approved">已认证</span>
             </div>
             <div className="fl-shop-meta">
