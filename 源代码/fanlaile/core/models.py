@@ -872,6 +872,8 @@ class SupportTurn(models.Model):
 
 class SupportConfig(models.Model):
     enabled = models.BooleanField(default=False)
+    provider = models.CharField(max_length=32, default="deepseek")
+    endpoint = models.CharField(max_length=255, blank=True, default="")
     model = models.CharField(max_length=80, default="deepseek-flash")
     timeout = models.PositiveSmallIntegerField(default=8)
     encrypted_key = models.TextField(blank=True)

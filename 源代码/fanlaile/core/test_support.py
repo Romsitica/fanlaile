@@ -162,3 +162,47 @@ class SupportTests(TestCase):
         self.assertFalse(self.post(self.a,path,clearKey=True).json()["config"]["hasKey"])
         self.assertIn("本地",self.ask(self.c,"配送费")["source"])
 
+    @patch("core.support_ai.urlopen")
+    def test_multi_provider(self, call):
+        from cryptography.fernet import Fernet
+        from django.core.cache import cache
+        from .models import SupportConfig
+        from .support_ai import _parse_intent
+        os.environ.update(FANLAILE_AI_MASTER_KEY=Fernet.generate_key().decode(), AI_SERVICE_ENABLED="1")
+        path=ADMIN+"/config"
+        def response(intent="fee"):
+            return io.BytesIO(json.dumps({"choices":[{"message":{"content":json.dumps({"intent":intent})}}]}).encode())
+        call.side_effect=[response(),response(),response(),response()]
+        qkey="sk-qwen-example-123456"
+        cache.clear()
+        r=self.post(self.a,path+"/test",provider="qwen",endpoint="",model="qwen-plus",apiKey=qkey,enabled=True,timeout=10)
+        self.assertEqual(r.status_code,200)
+        req=call.call_args.args[0]
+        self.assertIn("dashscope.aliyuncs.com",req.full_url)
+        payload=json.loads(req.data)
+        self.assertEqual(payload["model"],"qwen-plus")
+        self.assertNotIn("thinking",payload)
+        r=self.post(self.a,path,provider="qwen",endpoint="",model="qwen-plus",apiKey=qkey,enabled=True,timeout=10)
+        self.assertEqual(r.status_code,200)
+        cfg=r.json()["config"]
+        self.assertEqual(cfg["provider"],"qwen")
+        self.assertEqual(cfg["endpoint"],"https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions")
+        self.assertIn("qwen-max",cfg["models"])
+        self.assertIn("openai",[p["key"] for p in cfg["providers"]])
+        # 切换服务商或接口地址后必须重新填写密钥，避免把旧密钥发送到新接口
+        self.assertEqual(self.post(self.a,path,provider="openai",endpoint="",model="gpt-4o-mini",enabled=True).status_code,400)
+        custom="https://llm.example.com/v1/chat/completions"
+        cache.clear()
+        r=self.post(self.a,path+"/test",provider="custom",endpoint=custom,model="my-model-1",apiKey="sk-custom-example-1234",enabled=True)
+        self.assertEqual(r.status_code,200)
+        req=call.call_args.args[0]
+        self.assertEqual(req.full_url,custom)
+        self.assertEqual(json.loads(req.data)["model"],"my-model-1")
+        self.assertEqual(self.post(self.a,path+"/test",provider="custom",endpoint="",model="my-model-1",apiKey="sk-custom-example-1234",enabled=True).status_code,400)
+        self.assertEqual(self.post(self.a,path+"/test",provider="custom",endpoint="ftp://bad",model="my-model-1",apiKey="sk-custom-example-1234",enabled=True).status_code,400)
+        self.assertEqual(self.post(self.a,path+"/test",provider="custom",endpoint=custom,model="bad model",apiKey="sk-custom-example-1234").status_code,400)
+        self.assertEqual(_parse_intent('```json\n{"intent":"fee"}\n```',{"fee":"配送费"}),"fee")
+        self.assertEqual(_parse_intent('{"intent":"unknown"}',{"fee":"配送费"}),"unknown")
+        self.assertIsNone(_parse_intent('{"intent":"bad"}',{"fee":"配送费"}))
+        self.assertTrue(SupportConfig.objects.filter(pk=1,provider="qwen").exists())
+

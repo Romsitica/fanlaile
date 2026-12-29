@@ -90,7 +90,7 @@ def answer(request, orders, q, data):
     compact = re.sub(r"[\s，。？！,.!?]+", "", q.lower())
     if not q.startswith("转人工：") and re.search(
         r"你(?:到底|究竟|本人|自己|真实)?(?:是(?:什么|谁|哪|啥|人|机器|ai|饭小助)|叫|的?(?:名字|身份|全名|底层|模型)|用的什么模型)"
-        r"|怎么称呼你|自我介绍|介绍(?:下|一下)?你自己|什么模型|哪个模型|大模型|deepseek|chatgpt|whoareyou|yourname",
+        r"|怎么称呼你|自我介绍|介绍(?:下|一下)?你自己|什么模型|哪个模型|大模型|deepseek|chatgpt|openai|gpt|claude|gemini|qwen|通义|千问|kimi|moonshot|智谱|glm|文心|豆包|whoareyou|yourname",
         compact,
     ):
         return "客服介绍", IDENTITY, None, False
